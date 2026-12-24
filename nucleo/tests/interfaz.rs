@@ -2,7 +2,7 @@
 
 use nucleo::{
     Acorde, Afinacion, Analisis, Armonia, Cambio, Cancion, Clase, Confianza, Escala, Formato, Golpe, Instrumento, Modo,
-    Motivo, Nota, Oido, Oyente, Papel, Pedido, Pistas, Posicion, Pulso, Resumen, SR, Tramo, afinacion_por_clave,
+    Motivo, Nota, Oido, Oyente, Papel, Pedido, Pistas, Posicion, Pulso, Resumen, SR, Tab, Tramo, afinacion_por_clave,
     corregir, exportar, inventar, papeles, posiciones, sonar,
 };
 
@@ -129,6 +129,113 @@ fn mide_una_grabacion_corrida() {
 }
 
 #[test]
+fn una_nota_puesta_a_mano_se_puede_corregir_igual_que_las_oidas() {
+    let analisis = caja_de_la_menor();
+    let oidas = analisis.notas.len();
+    let (a, b) = (analisis.notas[1].ini, analisis.notas[2].ini);
+    let ini = (a + b) / 2.0;
+    let poner = Cambio::Poner { ini, fin: b, cuerda: 2, traste: 9 };
+    let mut cambios = vec![poner.clone()];
+    let puesta = |cambios: &[Cambio]| {
+        let tab = corregir(&analisis, cambios);
+        assert!(tab.notas.windows(2).all(|p| p[0].oida.ini <= p[1].oida.ini), "siguen en orden");
+        tab.notas.into_iter().find(|n| n.id == oidas).expect("su id es el que sigue")
+    };
+    let nota = puesta(&cambios);
+    assert_eq!((nota.cuerda, nota.traste, nota.oida.midi), (2, 9, 59));
+    // otro traste, en otra cuerda y más tarde
+    cambios.push(Cambio::Pisar { nota: oidas, cuerda: 3, traste: 7 });
+    cambios.push(Cambio::Correr { nota: oidas, ini: ini + 0.05, fin: b });
+    let nota = puesta(&cambios);
+    assert_eq!((nota.cuerda, nota.traste, nota.oida.midi, nota.oida.ini), (3, 7, 62, ini + 0.05));
+    // la que se pone después recibe el id siguiente aunque la primera se borre
+    cambios.extend([Cambio::Borrar { nota: oidas }, poner]);
+    let tab = corregir(&analisis, &cambios);
+    assert!(tab.notas.iter().any(|n| n.id == oidas + 1) && tab.notas.iter().all(|n| n.id != oidas));
+}
+
+#[test]
+fn escribir_a_mano_no_mueve_a_las_demas() {
+    let analisis = caja_de_la_menor();
+    let antes = corregir(&analisis, &[]);
+    let (primera, segunda) = (&antes.notas[0], &antes.notas[1]);
+    // en la otra punta del mástil, junto con la primera: ninguna mano alcanza, pero es lo que se escribió
+    let traste = if primera.traste < 12 { 24 } else { 1 };
+    let cuerda = (primera.cuerda + 1) % 6;
+    let lejos = Cambio::Poner { ini: primera.oida.ini, fin: primera.oida.fin, cuerda, traste };
+    let despues = corregir(&analisis, std::slice::from_ref(&lejos));
+    let lugares = |tab: &Tab| tab.notas.iter().map(|n| (n.id, n.cuerda, n.traste)).collect::<Vec<_>>();
+    let mut quedaron = lugares(&despues);
+    quedaron.retain(|(id, ..)| *id != analisis.notas.len());
+    assert_eq!((quedaron, despues.notas.len()), (lugares(&antes), antes.notas.len() + 1));
+    // llevada encima de otra, la reemplaza; al deshacer vuelve
+    let (ini, fin) = (segunda.oida.ini + 0.01, segunda.oida.fin);
+    let encima = [
+        lejos,
+        Cambio::Pisar { nota: analisis.notas.len(), cuerda: segunda.cuerda, traste: segunda.traste },
+        Cambio::Correr { nota: analisis.notas.len(), ini, fin },
+    ];
+    let esta = |cambios| corregir(&analisis, cambios).notas.iter().any(|n| n.id == segunda.id);
+    assert!(!esta(&encima) && esta(&encima[..2]));
+}
+
+/// Cualquier serie de correcciones deja una tab que se puede tocar en la pantalla y exportar.
+#[test]
+fn ninguna_serie_de_correcciones_rompe_la_tab() {
+    let mut semilla = 7u64;
+    let mut azar = |tope: usize| {
+        semilla = semilla.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (semilla >> 33) as usize % tope
+    };
+    let analisis = caja_de_la_menor();
+    for _ in 0..150 {
+        let cambios: Vec<Cambio> = (0..azar(30))
+            .map(|_| {
+                let (nota, cuerda, traste) = (azar(20), azar(7), azar(27) as i32);
+                let ini = azar(400) as f64 / 100.0;
+                let fin = ini + azar(80) as f64 / 100.0;
+                match azar(12) {
+                    0..4 => Cambio::Poner { ini, fin, cuerda, traste },
+                    4..6 => Cambio::Mover { nota, cuerda },
+                    6..8 => Cambio::Pisar { nota, cuerda, traste },
+                    8..10 => Cambio::Correr { nota, ini, fin },
+                    10 => Cambio::Borrar { nota },
+                    _ => Cambio::Afinar { clave: ["eb", "estandar", "drop_d"][azar(3)].into() },
+                }
+            })
+            .collect();
+        let tab = corregir(&analisis, &cambios);
+        for n in &tab.notas {
+            assert_eq!(n.oida.midi, tab.afinacion.cuerdas[n.cuerda] + n.traste, "{cambios:?}");
+            assert!((0..=24).contains(&n.traste) && n.oida.fin > n.oida.ini, "{n:?} {cambios:?}");
+        }
+        for formato in [Formato::Gp5, Formato::Midi, Formato::Texto] {
+            exportar(&tab, "Prueba", formato).unwrap();
+        }
+        sonar(&tab.notas.iter().map(|n| n.oida.clone()).collect::<Vec<_>>(), 0.0, 0.5);
+    }
+}
+
+#[test]
+fn escribir_otro_traste_le_saca_el_bend() {
+    let mut analisis = caja_de_la_menor();
+    analisis.notas[1].bend = 2.0;
+    analisis.notas[1].curva = vec![(0.0, 0.0), (0.2, 2.0)];
+    let tab = corregir(&analisis, &[Cambio::Pisar { nota: 1, cuerda: 4, traste: 10 }]);
+    let nota = &tab.notas[1];
+    assert_eq!((nota.traste, nota.oida.midi, nota.oida.bend, nota.oida.curva.len()), (10, 69, 0.0, 0));
+}
+
+#[test]
+fn un_acorde_suena_completo() {
+    let acorde = [Nota::nueva(0.0, 0.8, 57), Nota::nueva(0.0, 0.8, 64)];
+    let fuerza = |x: &[f32]| x.iter().map(|v| (v * v) as f64).sum::<f64>();
+    let (juntas, sola) = (sonar(&acorde, 0.0, 1.0), sonar(&acorde[1..], 0.0, 1.0));
+    let desde = SR as usize / 4;
+    assert!(fuerza(&juntas[desde..]) > 1.4 * fuerza(&sola[desde..]), "la primera no se corta con la segunda");
+}
+
+#[test]
 fn si_nadie_lleva_una_melodia_lo_dice() {
     assert!(nucleo::escuchar(&en_silencio(5 * SR as usize)).is_err());
 }
@@ -219,6 +326,10 @@ fn un_cambio_imposible_no_rompe_nada() {
         Cambio::Mover { nota: 99, cuerda: 0 },
         Cambio::Mover { nota: 0, cuerda: 40 },
         Cambio::Borrar { nota: 99 },
+        Cambio::Pisar { nota: 0, cuerda: 0, traste: 90 },
+        Cambio::Correr { nota: 0, ini: 3.0, fin: 2.0 },
+        Cambio::Poner { ini: 0.0, fin: 1.0, cuerda: 9, traste: 5 },
+        Cambio::Poner { ini: 1.0, fin: 1.0, cuerda: 1, traste: 5 },
         Cambio::Afinar { clave: "no existe".into() },
     ];
     assert_eq!(corregir(&caja_de_la_menor(), &cambios).notas.len(), 7);

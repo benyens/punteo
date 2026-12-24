@@ -72,6 +72,23 @@ export function notaEn(canvas, tab, t, zoom, x, y) {
   return candidatas.sort((a, b) => a.lejos - b.lejos)[0]?.nota;
 }
 
+/** La orilla con que se alarga una nota, al final de su línea. */
+function asaDe(geo, nota) {
+  return { x: Math.max(geo.x(nota.fin), geo.x(nota.ini) + geo.caja * 0.75 + 8), y: geo.y(nota.cuerda) };
+}
+
+export function enSuAsa(canvas, tab, nota, t, zoom, x, y) {
+  const asa = asaDe(geometriaTab(canvas, tab, t, zoom), nota);
+  return Math.abs(asa.x - x) < 9 && Math.abs(asa.y - y) < 15;
+}
+
+/** La cuerda más cercana al puntero, y el segundo en que está. Fuera de las cuerdas no hay ninguna. */
+export function puntoEn(canvas, tab, t, zoom, x, y) {
+  const geo = geometriaTab(canvas, tab, t, zoom);
+  const cuerda = Math.round((geo.y(0) - y) / geo.separacion);
+  return cuerda >= 0 && cuerda < tab.cuerdas.length ? { cuerda, segundo: t + (x - geo.cabezal) / zoom } : null;
+}
+
 const sinFrase = (tab) => Boolean(tab.acordes) && tab.notas.length === 0;
 
 /** Cuál acorde está bajo el puntero, por su índice. Con una frase a la vista, solo cuentan los nombres de arriba. */
@@ -125,8 +142,9 @@ const notasDe = ({ raiz, papeles, notas }) =>
     .filter((nota) => ["raiz", "acorde"].includes(papeles[nota]))
     .map((nota) => notas[nota]);
 
-/** `esperadas`: al practicar, los id de las notas que hay que tocar ahora, que se marcan en vez de las que suenan. */
-export function dibujarTab(canvas, tab, { t, zoom, bucle, elegida, acorde, sonando, vibrar, esperadas }) {
+/** `esperadas`: al practicar, los id de las notas que hay que tocar ahora, que se marcan en vez de las que suenan.
+ *  `vacio`: el lugar donde se va a poner una nota. `escrito`: lo que se lleva escrito de su traste, o del de la elegida. */
+export function dibujarTab(canvas, tab, { t, zoom, bucle, elegida, vacio, escrito, acorde, sonando, vibrar, esperadas }) {
   const { g, ancho, alto } = lienzo(canvas);
   const geo = geometriaTab(canvas, tab, t, zoom);
   const cuerdas = tab.cuerdas.length;
@@ -199,12 +217,21 @@ export function dibujarTab(canvas, tab, { t, zoom, bucle, elegida, acorde, sonan
     linea(g, v.x, v.y, Math.max(v.x, v.xFin - 5), v.y);
   }
   // primero todas las cajas y después los signos, para que ninguna tape el bend de otra
-  for (const v of visibles) dibujarNumero(g, v, geo, v.nota.id === elegida, presencia(v));
+  for (const v of visibles) dibujarNumero(g, v, geo, v.nota.id === elegida, presencia(v), v.nota.id === elegida && escrito);
   for (const v of visibles) {
     g.globalAlpha = presencia(v);
     dibujarSignos(g, v, geo, zoom);
   }
   g.globalAlpha = 1;
+  const tomada = !sonando && !esperadas && visibles.find((v) => v.nota.id === elegida);
+  if (tomada) {
+    const { x, y } = asaDe(geo, tomada.nota);
+    g.fillStyle = color.tinta;
+    g.beginPath();
+    g.roundRect(x - 3, y - 9, 6, 18, 3);
+    g.fill();
+  }
+  if (vacio) dibujarVacio(g, geo, vacio, escrito);
 
   // las notas se desvanecen antes de llegar a los nombres de las cuerdas
   const borde = g.createLinearGradient(34, 0, 64, 0);
@@ -254,7 +281,26 @@ function notasVisibles(g, tab, geo, ancho, suena) {
     });
 }
 
-function dibujarNumero(g, { nota, x, y, ancho, escala, suena }, geo, elegida, presencia) {
+function dibujarVacio(g, geo, { ini, cuerda }, escrito) {
+  const [x, y, caja] = [geo.x(ini), geo.y(cuerda), geo.caja];
+  g.fillStyle = color.elegido;
+  g.strokeStyle = color.tinta;
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(x - caja / 2, y - caja / 2, caja, caja, 4);
+  g.fill();
+  g.setLineDash([4, 3]);
+  g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = color.tinta;
+  g.font = letra(700, caja * 0.82);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(escrito || "?", x, y + 1);
+  g.textBaseline = "alphabetic";
+}
+
+function dibujarNumero(g, { nota, x, y, ancho, escala, suena }, geo, elegida, presencia, escrito) {
   const caja = geo.caja;
   const dudosa = nota.fuerza < 0.5 && !suena && !elegida;
   g.globalAlpha = 1;
@@ -279,7 +325,7 @@ function dibujarNumero(g, { nota, x, y, ancho, escala, suena }, geo, elegida, pr
   g.font = letra(700, caja * 0.82 * escala);
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(nota.traste, x, y + 1);
+  g.fillText(escrito || nota.traste, x, y + 1);
   g.textBaseline = "alphabetic";
 }
 
@@ -365,20 +411,27 @@ function geometriaMastil(canvas, tab, [desde, hasta]) {
   };
 }
 
-/** Cuál de los `lugares` posibles está bajo el puntero. */
-export function lugarEn(canvas, tab, lugares, x, y) {
-  const geo = geometriaMastil(canvas, tab, rangoDeTrastes([...tab.notas, ...lugares]));
-  return lugares.find(
-    ({ cuerda, traste }) => Math.abs(geo.y(cuerda) - y) < geo.separacion / 2 && Math.abs(geo.dedo(traste) - x) < 24,
-  );
+const rangoALaVista = (tab, { eleccion, posicion }) =>
+  posicion && !eleccion?.lugares ? rangoDePosicion(posicion) : rangoDeTrastes([...tab.notas, ...(eleccion?.lugares ?? [])]);
+
+/** La cuerda y el traste bajo el puntero, si hay. */
+export function lugarEn(canvas, tab, vista, x, y) {
+  const geo = geometriaMastil(canvas, tab, rangoALaVista(tab, vista));
+  const cuerda = Math.round((geo.y(0) - y) / geo.separacion);
+  if (cuerda < 0 || cuerda >= tab.cuerdas.length) return null;
+  for (let traste = geo.desde; traste <= geo.hasta; traste++) {
+    // el primero solo se ve entero cuando es la cuerda al aire
+    if (x < geo.x(traste)) return traste > 0 && traste === geo.desde ? null : { cuerda, traste };
+  }
+  return null;
 }
 
-/** `eleccion`: la nota que se corrige y todos los lugares donde se puede tocar. `posicion`: la que se improvisa. */
+/** `eleccion`: la nota que se corrige con los `lugares` donde suena igual o, para poner una, la `cuerda` en que va.
+ *  `posicion`: la que se improvisa. */
 export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esperadas, destello }) {
   const { g, ancho, alto } = lienzo(canvas);
   const improvisa = posicion && !eleccion;
-  const rango = improvisa ? rangoDePosicion(posicion) : rangoDeTrastes([...tab.notas, ...(eleccion?.lugares ?? [])]);
-  const geo = geometriaMastil(canvas, tab, rango);
+  const geo = geometriaMastil(canvas, tab, rangoALaVista(tab, { eleccion, posicion }));
   const cuerdas = tab.cuerdas.length;
   if (improvisa) {
     g.fillStyle = color.veta;
@@ -415,8 +468,9 @@ export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esper
   };
 
   if (eleccion) {
-    for (const { cuerda, traste } of eleccion.lugares) {
-      const actual = cuerda === eleccion.nota.cuerda;
+    const enLaCuerda = () => Array.from({ length: geo.hasta - geo.desde + 1 }, (_, i) => ({ cuerda: eleccion.cuerda, traste: geo.desde + i }));
+    for (const { cuerda, traste } of eleccion.lugares ?? enLaCuerda().filter(({ traste }) => traste === 0 || traste > geo.desde)) {
+      const actual = cuerda === eleccion.nota?.cuerda;
       circulo(cuerda, traste, actual
         ? { relleno: MASTIL.elegida, texto: MASTIL.tinta }
         : { relleno: color.palisandro, borde: MASTIL.elegida, texto: color.hueso, punteado: true });

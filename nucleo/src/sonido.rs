@@ -7,14 +7,13 @@ use crate::nota::Nota;
 
 const CAIDA: f64 = 0.05;
 
-/// Mono a [`SR`]. Los segundos de las notas parten en 0. Suena una nota a la vez, como en un solo.
+/// Mono a [`SR`]. Los segundos de las notas parten en 0.
 pub fn sonar(notas: &[Nota], cents: f64, dur: f64) -> Vec<f32> {
     let mut salida = vec![0f32; (dur * SR as f64) as usize];
     let mut previa = None;
-    for (i, nota) in notas.iter().enumerate() {
-        let sigue = notas.get(i + 1).map_or(dur, |n| n.ini);
+    for nota in notas {
         let viene_de = previa.filter(|_| nota.slide);
-        pulsar(&mut salida, nota, viene_de, nota.fin.min(sigue), cents);
+        pulsar(&mut salida, nota, viene_de, cents);
         previa = Some(nota.suena_al_terminar());
     }
     // apenas saturada: le da cuerpo y parejo sin embarrar los bends
@@ -34,12 +33,12 @@ pub fn clic(acento: bool) -> Vec<f32> {
         .collect()
 }
 
-fn pulsar(salida: &mut [f32], nota: &Nota, viene_de: Option<f64>, fin: f64, cents: f64) {
+fn pulsar(salida: &mut [f32], nota: &Nota, viene_de: Option<f64>, cents: f64) {
     const ARMONICOS: usize = 14;
     /// A qué fracción de la cuerda cae la púa.
     const PUA: f64 = 0.14;
     let sr = SR as f64;
-    let (desde, total) = ((nota.ini * sr) as usize, ((fin - nota.ini).max(0.03) * sr) as usize);
+    let (desde, total) = ((nota.ini * sr) as usize, (nota.dur().max(0.03) * sr) as usize);
     let hercios = |midi: f64| 440.0 * 2f64.powf((midi - 69.0 + cents / 100.0) / 12.0);
     let brillo: f64 = if nota.ligada || nota.slide { 0.75 } else { 1.0 };
     let base = hercios(nota.midi as f64);
@@ -53,6 +52,7 @@ fn pulsar(salida: &mut [f32], nota: &Nota, viene_de: Option<f64>, fin: f64, cent
         })
         .collect();
     let mut fase = 0.0;
+    let mut quedan = [0f64; ARMONICOS];
     for (i, v) in salida.iter_mut().skip(desde).take(total + (CAIDA * sr) as usize).enumerate() {
         let t = i as f64 / sr;
         let mut midi = nota.midi as f64 + semitonos(&nota.curva, t);
@@ -65,8 +65,11 @@ fn pulsar(salida: &mut [f32], nota: &Nota, viene_de: Option<f64>, fin: f64, cent
         fase += TAU * hercios(midi) / sr;
         let ataque = (t / if brillo < 1.0 { 0.012 } else { 0.003 }).min(1.0);
         let apaga = 1.0 - ((i as f64 - total as f64) / (CAIDA * sr)).clamp(0.0, 1.0);
-        let onda: f64 =
-            fuerzas.iter().enumerate().map(|(h, (f, cae))| f * (-cae * t).exp() * (fase * (h + 1) as f64).sin()).sum();
+        if i % 64 == 0 {
+            // decaen tan lento que en milisegundo y medio no se nota el escalón
+            quedan.iter_mut().zip(&fuerzas).for_each(|(queda, (fuerza, cae))| *queda = fuerza * (-cae * t).exp());
+        }
+        let onda: f64 = quedan.iter().enumerate().map(|(h, queda)| queda * (fase * (h + 1) as f64).sin()).sum();
         *v += (0.6 * ataque * apaga * onda) as f32;
     }
 }

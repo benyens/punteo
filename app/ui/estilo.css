@@ -62,9 +62,10 @@ canvas { display: block; width: 100%; border-radius: var(--redondo); touch-actio
 #inicio { gap: 2.25rem; align-content: start; }
 #soltar { position: relative; display: grid; align-items: center; min-height: clamp(18rem, 48vh, 28rem); padding: 2.5rem 3rem; background: var(--placa); border-radius: 8px; overflow: hidden; outline: 2px dashed var(--linea); outline-offset: -.75rem; transition: outline-color .15s; }
 #soltar.encima { outline: 3px solid var(--rojo); }
-#soltar > div { position: relative; max-width: 27rem; display: grid; gap: 1rem; justify-items: start; }
+#soltar > div:first-of-type { position: relative; max-width: 27rem; display: grid; gap: 1rem; justify-items: start; }
 #soltar h1 { font-size: 2.1rem; }
 #soltar p { color: var(--suave); }
+#novedad { position: absolute; top: 1.6rem; right: 1.75rem; display: flex; gap: .75rem; align-items: center; min-height: 2.5rem; font-variant-numeric: tabular-nums; }
 #cuerdas { position: absolute; inset: 0; height: 100%; }
 #lista { list-style: none; padding: 0; margin-top: .6rem; border-top: 1.5px solid var(--linea); }
 #anteriores header { display: flex; justify-content: space-between; align-items: baseline; }
@@ -119,11 +120,15 @@ header { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center;
 #tab { background: var(--placa); cursor: grab; }
 #tab:active { cursor: grabbing; }
 #tab.sobre-nota { cursor: pointer; }
+#tab.sobre-elegida { cursor: move; }
+#tab.sobre-orilla { cursor: ew-resize; }
 #esquina { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .5rem; }
 #esquina button { min-height: 2rem; padding: 0 .4rem; background: var(--placa); }
 #editor { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; min-height: 2.5rem; }
 #nota { flex: 1 1 12rem; }
-#lugares button { gap: 0; white-space: pre; }
+#lugar { display: flex; gap: .6rem; align-items: center; font-size: .95rem; }
+#lugar button { padding: 0 .7rem; }
+#lugar .grupo + span { margin-left: .4rem; }
 #acorde { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 #acorde label { display: flex; gap: .45rem; align-items: center; min-height: 2.5rem; font-size: .95rem; cursor: pointer; }
 #acorde input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--tinta); cursor: pointer; }
@@ -143,7 +148,8 @@ header { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center;
 [data-modo=improvisar] #esquina { top: auto; bottom: .4rem; }
 #caja { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
 #caja .grupo button { padding: 0 .5rem; }
-#trastes { display: grid; place-items: center; min-width: 9rem; margin-left: -1.5px; border-block: 1.5px solid var(--linea); font-weight: 600; font-variant-numeric: tabular-nums; }
+#trastes, #traste { display: grid; place-items: center; min-width: 9rem; margin-left: -1.5px; border-block: 1.5px solid var(--linea); font-weight: 600; font-variant-numeric: tabular-nums; }
+#traste { min-width: 2.6rem; font-size: 1.05rem; }
 #escala { display: flex; gap: .5rem; align-items: center; font-size: .95rem; }
 #leyenda { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-left: auto; padding: 0; list-style: none; color: var(--suave); font-size: .9rem; }
 #leyenda li { display: flex; gap: .35rem; align-items: center; }
@@ -177,7 +183,7 @@ dd { margin: 0; }
 
 @media (max-width: 1279px) {
   #afinacion { max-width: 14rem; text-overflow: ellipsis; }
-  #afinar label, #repetir span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #afinar label, :is(#repetir, #ritmo) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #repetir { padding: 0 .6rem; }
 }
 
@@ -186,11 +192,11 @@ dd { margin: 0; }
   #trabajo header { flex-wrap: nowrap; }
   #nombre { flex-basis: 8rem; }
   #afinar { flex-wrap: nowrap; }
-  #exportar span, #otra span, :is(#lugares, #borrar, #deshacer) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #exportar span, #otra span, :is(#borrar, #deshacer) span, #lugar > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #exportar, #otra, #borrar, #deshacer { padding: 0 .65rem; }
   #afinacion { max-width: 11rem; }
   #entrada { max-width: 10.5rem; }
-  #leyenda, #editor:has(#acorde:not([hidden])) #idear { display: none; }
+  #leyenda, #editor:has(#acorde:not([hidden])) #idear, [data-modo=improvisar] #no-repetir { display: none; }
 }
 
 /* ventana baja: primero se aprieta lo que acompaña, no la tab */

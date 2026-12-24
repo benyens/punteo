@@ -9,7 +9,9 @@
 
 use crate::nota::Nota;
 
-const TRASTES: i32 = 24;
+pub const TRASTES: i32 = 24;
+/// Con menos segundos que estos entre una y otra, dos notas son un solo ataque.
+pub const JUNTAS: f64 = 0.03;
 const MAX_FORMAS: usize = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,7 +87,7 @@ pub fn simultaneas(notas: &[Nota]) -> Vec<Vec<usize>> {
     let mut grupos: Vec<Vec<usize>> = Vec::new();
     for (i, n) in notas.iter().enumerate() {
         match grupos.last_mut() {
-            Some(g) if n.ini - notas[g[0]].ini < 0.03 && !n.ligada => g.push(i),
+            Some(g) if n.ini - notas[g[0]].ini < JUNTAS && !n.ligada => g.push(i),
             _ => grupos.push(vec![i]),
         }
     }

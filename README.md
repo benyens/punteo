@@ -4,17 +4,17 @@ App para Mac y Windows que saca la tab de un solo desde un mp3. Separa los instr
 
 ## Instalar
 
-Baja el instalador para tu sistema desde la última ejecución de **Actions**.
+**[Windows](https://github.com/benyens/punteo/releases/latest/download/Punteo-windows.exe)** (10 u 11): abre el `.exe`. Como no está firmado, Windows avisa: **Más información** y **Ejecutar de todas formas**. Separa con la tarjeta de video por Vulkan, de cualquier marca; sin una, usa el procesador y demora muchísimo más.
 
-**Windows** (10 u 11): abre el `.exe`. Como no está firmado, Windows avisa: **Más información** y **Ejecutar de todas formas**. Separa con la tarjeta de video por Vulkan, de cualquier marca; sin una, usa el procesador y demora muchísimo más.
-
-**Mac** (Apple Silicon): abre el `.dmg`. Si macOS no la deja abrir:
+**[Mac](https://github.com/benyens/punteo/releases/latest/download/Punteo-mac.dmg)** (Apple Silicon): abre el `.dmg` y arrastra Punteo a Aplicaciones. Si macOS no la deja abrir:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Punteo.app
 ```
 
-O ármala en tu Mac, con [Rust](https://rustup.rs) y Homebrew:
+Se baja una sola vez. Cuando hay una versión nueva, al abrir Punteo aparece **Actualizar**: la instala y se vuelve a abrir, con tus canciones y tus correcciones como estaban. Para saberlo le pregunta a GitHub cuál es la última; aparte de eso y del modelo de abajo, no usa internet. En Mac puede pedir de nuevo el permiso de micrófono, porque la app no está firmada.
+
+También puedes armarla en tu Mac, con [Rust](https://rustup.rs) y Homebrew:
 
 ```sh
 git clone --recurse-submodules https://github.com/benyens/punteo
@@ -22,7 +22,7 @@ cd punteo
 ./armar-mac.command
 ```
 
-El instalador de Windows se arma desde Linux con MinGW, sin Visual Studio ni el SDK de Vulkan. Los pasos están en `.github/workflows/apps.yml`.
+El instalador de Windows se arma desde Linux con MinGW, sin Visual Studio ni el SDK de Vulkan. Los pasos están en `.github/workflows/apps.yml`, que con cada cambio en `main` prueba, arma y publica una versión.
 
 La primera canción baja el modelo de separación, de 188 MB, una sola vez.
 
@@ -32,8 +32,13 @@ De cada canción se guarda tu archivo y, en FLAC, los instrumentos que suenan: e
 
 1. Suelta la canción en la ventana. Se separa entera, una sola vez.
 2. Elige uno de los solos que encontró, o arrastra sobre la canción para marcar el tramo. Con **Escuchar** la oyes antes de decidir.
-3. Toca encima. Arrastra sobre la melodía de abajo para repetir un pedazo y agarra sus orillas para ajustarlo. **Acelerar** sube la velocidad 5% en cada vuelta. La guitarra se puede dejar normal, baja (para seguirla mientras tocas), apagada o sola. El **metrónomo** sigue el pulso de la canción a cualquier velocidad, con acento donde parte el compás.
-4. Toca una nota y el mástil muestra dónde más se puede hacer: toca ahí para cambiarla, o bórrala. El resto de la digitación se acomoda.
+3. Toca encima. Arrastra sobre la melodía de abajo para repetir un pedazo y agarra sus orillas para ajustarlo. **Acelerar** sube la velocidad 5% en cada vuelta. **Dejar de repetir**, `Esc` o un toque fuera del pedazo lo sueltan. La guitarra se puede dejar normal, baja (para seguirla mientras tocas), apagada o sola. En **Tab**, en su lugar suena una guitarra que toca lo que está escrito: sirve para oír qué entendió la app. El **metrónomo** sigue el pulso de la canción a cualquier velocidad, con acento donde parte el compás.
+4. Corrige lo que oyó mal:
+   - Toca una nota y el mástil muestra dónde más se puede hacer. Toca ahí para cambiarla de cuerda; el resto de la digitación se acomoda.
+   - Escribe otro traste, usa **−** y **+**, o toca cualquier otro lugar del mástil para cambiar la nota.
+   - Arrástrala para moverla en el tiempo o de cuerda, y agárrala de su orilla para alargarla. Se pega a los cuartos de beat y a las otras notas.
+   - Toca una cuerda donde no hay nada y escribe el traste, o tócalo en el mástil, para agregar una nota.
+   - Desde que escribes a mano, las demás se quedan donde están. Si pones una encima de otra, la reemplaza.
 5. **Exportar** escribe Guitar Pro (`.gp5`), MIDI o texto.
 
 ### Solos de otros instrumentos
@@ -59,13 +64,16 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 | Tecla | Hace |
 |---|---|
 | Espacio | tocar y pausar |
-| ← → | un segundo atrás o adelante |
+| ← → | un segundo atrás o adelante; con una nota elegida, a la vecina |
 | ↑ ↓ | velocidad; con una nota elegida, la cambia de cuerda |
-| Enter, Esc | elegir la nota que está sonando, soltarla |
+| Enter | elegir la nota que está sonando |
+| 0 a 24 | cambiar el traste de la elegida |
+| A | agregar una nota donde va la canción |
+| Esc | soltar la nota elegida, o dejar de repetir |
 | Suprimir | borrar la nota elegida |
 | ⌘Z o Ctrl+Z | deshacer |
 | L | repetir el compás, o cuatro al improvisar |
-| G | bajar, apagar o dejar solo el instrumento |
+| G | bajar, apagar o dejar solo el instrumento, u oír la tab |
 | M | metrónomo |
 | N | nota a nota |
 | F | al improvisar, otra frase |
@@ -80,7 +88,7 @@ nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes,
             cancion.transcribir(tramo) -> Analisis   las notas; no se modifica nunca
             corregir(analisis, cambios) -> Tab       cuerda y traste, con tus cambios
             inventar(pedido) -> Analisis             una frase; con la misma semilla, siempre la misma
-            sonar(notas)                             para oírla antes de tocarla
+            sonar(notas)                             para oír lo que está escrito
             exportar(tab, formato)
             Oyente::esperar(notas), oir(bloque)      ¿sonó lo que tenía que sonar?
 app         ventana, archivos y audio                Tauri; la interfaz está en app/ui

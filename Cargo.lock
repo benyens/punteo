@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "nucleo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "beat-this",
@@ -2950,12 +2950,13 @@ dependencies = [
 
 [[package]]
 name = "punteo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "cpal",
  "flacenc",
  "nucleo",
+ "semver",
  "separador",
  "serde",
  "serde_json",
@@ -3526,7 +3527,7 @@ dependencies = [
 
 [[package]]
 name = "separador"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "cc",

@@ -1,7 +1,7 @@
 import { Reproductor } from "./audio.js";
 import {
   acordeEn, alturaDeCuerda, dibujarAvance, dibujarCancion, dibujarCuerdas, dibujarMastil, dibujarMelodia, dibujarTab,
-  leerColores, lugarEn, nombreDeNota, notaEn, reloj,
+  enSuAsa, leerColores, lugarEn, nombreDeNota, notaEn, puntoEn, reloj,
 } from "./dibujo.js";
 import { Practica } from "./practica.js";
 
@@ -16,6 +16,9 @@ let modo = "solo"; // o "improvisar"
 let solo = null; // la tab del solo, con los cambios aplicados
 let tab = null; // la tab a la vista: la del solo, o la de la canción entera con la frase que se improvisa
 let elegida = null; // id de la nota que se está corrigiendo
+let arrastrada = null; // cómo va quedando esa nota mientras se arrastra
+let vacio = null; // { ini, cuerda } del lugar donde se va a poner una nota
+let escrito = ""; // lo que se lleva escrito del traste
 let acorde = null; // índice del acorde que se está corrigiendo
 let pista = "cancion"; // qué se escucha, según pistas()
 let metronomo = false;
@@ -58,7 +61,8 @@ function escribir(elemento, texto) {
 async function irAlInicio() {
   practica.terminar();
   reproductor.pausar();
-  cancion = solo = tab = elegida = null;
+  soltar();
+  cancion = solo = tab = null;
   mostrar("inicio");
   await listar();
 }
@@ -217,12 +221,38 @@ async function elegirArchivo() {
   if (ruta) abrir(ruta);
 }
 
+// ---------------------------------------------------------------- versiones
+
+async function buscarVersion() {
+  $("version").textContent = `Versión ${await window.__TAURI__.app.getVersion()}`;
+  if (!(await invoke("version_nueva"))) return;
+  $("version").textContent = "Hay una versión nueva";
+  $("actualizar").hidden = false;
+}
+
+async function actualizar() {
+  // mientras se baja no se empieza nada: la ventana se va a cerrar
+  $("inicio").inert = true;
+  $("actualizar").hidden = true;
+  $("version").textContent = "Bajando la versión nueva";
+  await intentar(() => invoke("actualizar_app"));
+  // aquí se llega solo si falló
+  $("inicio").inert = false;
+  $("actualizar").hidden = false;
+  $("version").textContent = "Hay una versión nueva";
+}
+
+function alActualizar({ payload: porcentaje }) {
+  $("version").textContent = porcentaje < 100 ? `Bajando la versión nueva, va en ${porcentaje}%` : "Instalando. Punteo se vuelve a abrir solo.";
+}
+
 // ---------------------------------------------------------------- la tab
 
 function ponerModo(nuevo) {
   practica.terminar();
   modo = nuevo;
-  elegida = acorde = porSacar = null;
+  soltar();
+  porSacar = null;
   $("trabajo").dataset.modo = modo;
   for (const boton of $("modo").children) boton.setAttribute("aria-pressed", boton.dataset.modo === modo);
 }
@@ -236,6 +266,8 @@ function recibirTab(nueva, otroTramo) {
   tab = nueva && { ...nueva, cuerdas: nueva.afinacion.cuerdas.map(nombreDeNota) };
   if (modo === "solo") solo = nueva;
   if (tab && !tab.notas.some((n) => n.id === elegida)) elegida = null;
+  if (vacio && !editable()) vacio = null;
+  arrastrada = null;
   $("practica").hidden = !tab;
   // lo de otro instrumento sale en afinación estándar
   const deLaCancion = cancion.instrumento === "guitarra" || modo === "improvisar" ? cancion.resumen.afinacion : { clave: "estandar" };
@@ -251,7 +283,7 @@ function recibirTab(nueva, otroTramo) {
     reproductor.abrir(tab?.tramo ?? { desde: 0, hasta: cancion.dur });
     ponerBucle(null);
     if (modo === "solo") escuchar("cancion");
-  }
+  } else if (pista === "tab") escuchar(hay("tab") ? "tab" : "cancion"); // con lo recién corregido
   mostrarEditor();
   mostrarAyuda();
 }
@@ -294,7 +326,7 @@ function afinar(clave) {
 async function sacar(tramo) {
   practica.terminar();
   porSacar = null;
-  elegida = null;
+  soltar();
   reproductor.pausar();
   $("ayuda-cancion").hidden = false;
   $("ayuda-cancion").textContent = "Sacando las notas…";
@@ -410,7 +442,7 @@ async function pedirFrase() {
   const tramo = reproductor.bucle ?? compasesDesde(reproductor.t, 4);
   await improvisar({ tipo: "idear", tramo, posicion: tab.posiciones[posicion] });
   if (!tab.frase) return;
-  elegida = acorde = null;
+  soltar();
   mostrarEditor();
   ponerBucle(tab.frase.tramo);
   reproductor.ir(tab.frase.tramo.desde);
@@ -428,11 +460,12 @@ function aCompases({ desde, hasta }) {
 
 // ---------------------------------------------------------------- corregir
 
+const TRASTES = 24;
 const ORDINAL = (cuerda) => `${tab.cuerdas.length - cuerda}ª`;
 const lugaresDe = (nota) =>
   tab.afinacion.cuerdas
     .map((aire, cuerda) => ({ cuerda, traste: nota.midi - aire }))
-    .filter(({ traste }) => traste >= (nota.bend > 0 ? 1 : 0) && traste <= 24)
+    .filter(({ traste }) => traste >= (nota.bend > 0 ? 1 : 0) && traste <= TRASTES)
     .reverse();
 
 function enOtraOctava() {
@@ -441,20 +474,22 @@ function enOtraOctava() {
 }
 
 function mostrarEditor() {
-  const nota = tab?.notas.find((n) => n.id === elegida);
+  const nota = notaElegida();
   const frase = tab?.frase;
+  const repite = tab && !nota && !vacio && acorde === null && reproductor.bucle;
   $("oido").hidden = !practica.activa;
   $("practicar").hidden = !tab?.notas.length || Boolean(nota) || acorde !== null;
   $("practicar").setAttribute("aria-pressed", practica.activa);
   $("idear").hidden = practica.activa;
+  $("lugar").hidden = !nota || practica.activa;
   if (practica.activa) {
-    for (const id of ["deshacer", "borrar", "quitar", "acorde"]) $(id).hidden = true;
-    $("lugares").replaceChildren();
+    for (const id of ["deshacer", "borrar", "quitar", "acorde", "no-repetir"]) $(id).hidden = true;
     escribir($("nota"), quePide());
     return;
   }
   $("deshacer").hidden = !tab?.cambios;
   $("borrar").hidden = !nota;
+  $("no-repetir").hidden = !repite;
   $("quitar").hidden = !frase || Boolean(nota) || acorde !== null;
   $("idear").lastElementChild.textContent = frase ? "Otra frase" : "Dame una frase";
   $("idear").classList.toggle("principal", !frase);
@@ -465,22 +500,26 @@ function mostrarEditor() {
     $("nota").textContent = `Qué acorde suena en ${reloj(desde)}:`;
   }
   if (!nota) {
-    if (acorde === null) {
+    if (vacio) $("nota").textContent = `Nota nueva en la ${ORDINAL(vacio.cuerda)} cuerda. Escribe el traste, o tócalo en el mástil.`;
+    else if (acorde === null) {
       $("nota").textContent =
-        modo === "solo" ? `${enOtraOctava()}Toca una nota para corregirla. Con puntos debajo, las menos seguras.`
-        : frase ? "Toca una nota o un acorde para corregirlo."
+        repite && !frase ? `Repitiendo de ${reloj(tab.tramo.desde + repite.desde)} a ${reloj(tab.tramo.desde + repite.hasta)}.`
+        : modo === "solo" ? `${enOtraOctava()}Toca una nota para corregirla, o una cuerda para agregar otra.${tab?.octavas ? "" : " Con puntos debajo, las menos seguras."}`
+        : frase ? "Toca una nota o un acorde para corregirlo, o una cuerda para agregar una nota."
         : "Improvisa con las notas del mástil, o pide una frase para partir. Si un acorde no es, tócalo.";
     }
-    $("lugares").replaceChildren();
     return;
   }
-  $("nota").textContent = `Elige dónde tocar este ${nombreDeNota(nota.midi)}.`;
+  $("nota").textContent = `Es un ${nombreDeNota(nota.midi)}. Arrástralo, o alárgalo de su orilla.`;
+  $("traste").textContent = nota.traste;
+  $("traste-menos").disabled = nota.traste === 0;
+  $("traste-mas").disabled = nota.traste === TRASTES;
   $("lugares").replaceChildren(
     ...lugaresDe(nota).map(({ cuerda, traste }) => {
       const boton = document.createElement("button");
-      const palabra = document.createElement("span"); // en la ventana angosta queda solo para quien usa lector de pantalla
-      palabra.textContent = " cuerda";
-      boton.append(ORDINAL(cuerda), palabra, traste === 0 ? ", al aire" : `, ${traste}`);
+      boton.textContent = ORDINAL(cuerda);
+      boton.title = traste === 0 ? "Al aire" : `Traste ${traste}`;
+      boton.setAttribute("aria-label", `${ORDINAL(cuerda)} cuerda, ${boton.title.toLowerCase()}`);
       boton.setAttribute("aria-pressed", cuerda === nota.cuerda);
       boton.onclick = () => cuerda !== nota.cuerda && cambiar({ tipo: "mover", nota: nota.id, cuerda });
       return boton;
@@ -488,16 +527,34 @@ function mostrarEditor() {
   );
 }
 
+const notaElegida = () => tab?.notas.find((n) => n.id === elegida);
+
+/** Deja de corregir lo que se estaba corrigiendo. */
+function soltar() {
+  clearTimeout(alEscribir);
+  elegida = arrastrada = vacio = acorde = null;
+  escrito = "";
+}
+
 function elegir(nota) {
+  soltar();
   if (nota) reproductor.pausar(); // el mástil pasa a mostrar dónde se puede tocar
   elegida = nota?.id ?? null;
-  acorde = null;
   mostrarEditor();
 }
 
+/** La nota anterior o la siguiente a la elegida. */
+function elegirVecina(pasos) {
+  const nota = tab.notas[tab.notas.findIndex((n) => n.id === elegida) + pasos];
+  if (!nota) return;
+  elegir(nota);
+  reproductor.ir(nota.ini);
+}
+
 function elegirAcorde(indice) {
-  elegida = null;
-  acorde = indice === acorde ? null : indice;
+  const otro = indice !== acorde;
+  soltar();
+  acorde = otro ? indice : null;
   if (acorde !== null) {
     reproductor.pausar();
     reproductor.ir(tab.acordes[acorde].desde + 0.02); // y el mástil muestra sus notas
@@ -505,14 +562,101 @@ function elegirAcorde(indice) {
   mostrarEditor();
 }
 
-/** La nota que se corrige y sus lugares, mientras la canción está detenida. */
+/** Lo que se corrige en el mástil, mientras la canción está detenida: una nota y sus lugares, o la cuerda donde falta una. */
 function eleccion() {
-  const nota = !reproductor.sonando && tab.notas.find((n) => n.id === elegida);
+  if (reproductor.sonando) return null;
+  if (vacio) return { cuerda: vacio.cuerda };
+  const nota = arrastrada ?? notaElegida();
   return nota && { nota, lugares: lugaresDe(nota) };
 }
 
+/** Entre qué segundos se pueden poner notas: en todo el solo o, al improvisar, en la frase. */
+const editable = () => (modo === "solo" ? { desde: 0, hasta: reproductor.dur } : tab.frase?.tramo);
+
+const cuartosDeBeat = () =>
+  tab.pulso.beats.flatMap((beat, i, beats) => [0, 0.25, 0.5, 0.75].map((parte) => beat + parte * ((beats[i + 1] ?? beat) - beat)));
+
+/** El momento, atraído por el de otra nota o por un cuarto de beat si hay uno al lado. */
+function calzar(t, salvo) {
+  const masCerca = (momentos) => momentos.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), Infinity);
+  const iman = 7 / zoom;
+  const otra = masCerca(tab.notas.filter((n) => n.id !== salvo).map((n) => n.ini));
+  const cual = Math.abs(otra - t) < iman ? otra : masCerca(cuartosDeBeat());
+  return Math.abs(cual - t) < iman ? cual : t;
+}
+
+function ponerVacio(segundo, cuerda) {
+  const limites = editable();
+  // tocar de nuevo el mismo lugar lo suelta
+  const mismo = vacio?.cuerda === cuerda && Math.abs(vacio.ini - segundo) < 14 / zoom;
+  soltar();
+  if (limites && !mismo && segundo >= limites.desde && segundo < limites.hasta - 0.05) {
+    reproductor.pausar();
+    vacio = { ini: Math.max(limites.desde, calzar(segundo)), cuerda };
+  }
+  mostrarEditor();
+}
+
+/** Sin mouse: el lugar parte donde va la canción, en la cuerda de la nota más cercana, y se mueve con las flechas. */
+function agregarAqui() {
+  const t = reproductor.t;
+  const cerca = tab.notas.reduce((a, b) => (Math.abs(b.ini - t) < Math.abs((a?.ini ?? Infinity) - t) ? b : a), null);
+  ponerVacio(t, cerca?.cuerda ?? 2);
+}
+
+function moverVacio(pasos, cuerdas) {
+  const { desde, hasta } = editable();
+  const { ini, cuerda } = vacio;
+  const cuartos = cuartosDeBeat().filter((q) => q >= desde && q < hasta - 0.05);
+  const siguiente = pasos > 0 ? cuartos.find((q) => q > ini + 0.005) : cuartos.findLast((q) => q < ini - 0.005);
+  vacio = { ini: pasos ? (siguiente ?? ini) : ini, cuerda: Math.max(0, Math.min(tab.cuerdas.length - 1, cuerda + cuerdas)) };
+  if (pasos) reproductor.ir(vacio.ini);
+  mostrarEditor();
+}
+
+/** Los segundos que entiende el motor: al improvisar parten con la frase. */
+const enSuTramo = (cambio) => {
+  const { desde } = editable();
+  return cambiar({ ...cambio, ini: cambio.ini - desde, fin: cambio.fin - desde });
+};
+
+async function agregar(cuerda, traste) {
+  const { ini } = vacio;
+  const antes = new Set(tab.notas.map((n) => n.id));
+  // hasta la nota que sigue, sin pasar de medio segundo
+  const sigue = tab.notas.find((n) => n.ini > ini + 0.04)?.ini ?? Infinity;
+  const fin = Math.max(ini + 0.08, Math.min(sigue, ini + 0.5, editable().hasta));
+  soltar();
+  await enSuTramo({ tipo: "poner", ini, fin, cuerda, traste });
+  elegir(tab.notas.find((n) => !antes.has(n.id)));
+}
+
+/** Un traste para la nota elegida, o para la que se está poniendo. */
+function pisar(cuerda, traste) {
+  clearTimeout(alEscribir);
+  escrito = "";
+  if (vacio) return agregar(cuerda, traste);
+  const nota = notaElegida();
+  if (nota && (nota.cuerda !== cuerda || nota.traste !== traste)) cambiar({ tipo: "pisar", nota: nota.id, cuerda, traste });
+}
+
+let alEscribir;
+function ponerEscrito() {
+  const donde = vacio ?? notaElegida();
+  if (donde) pisar(donde.cuerda, Number(escrito));
+  else escrito = "";
+}
+
+function escribirTraste(digito) {
+  clearTimeout(alEscribir);
+  escrito = Number(escrito + digito) <= TRASTES ? escrito + digito : digito;
+  // 1 y 2 pueden ser el comienzo de 10 a 24
+  if (escrito === "1" || escrito === "2") alEscribir = setTimeout(ponerEscrito, 800);
+  else ponerEscrito();
+}
+
 function moverElegida(sentido) {
-  const nota = tab.notas.find((n) => n.id === elegida);
+  const nota = notaElegida();
   const lugares = lugaresDe(nota);
   const destino = lugares[lugares.findIndex((l) => l.cuerda === nota.cuerda) - sentido];
   if (destino) cambiar({ tipo: "mover", nota: nota.id, cuerda: destino.cuerda });
@@ -561,7 +705,7 @@ function quePide() {
 async function alternarPractica() {
   if (practica.activa) return practica.terminar();
   reproductor.pausar();
-  elegida = acorde = null;
+  soltar();
   await intentar(async () => {
     const entradas = await invoke("entradas");
     let guardada = null;
@@ -636,6 +780,7 @@ function ponerBucle(bucle) {
   reproductor.bucle = bucle;
   $("repetir").setAttribute("aria-pressed", Boolean(bucle));
   $("subir").disabled = !bucle;
+  mostrarEditor();
   clearTimeout(rehacer);
   if (practica.activa) rehacer = setTimeout(partirPractica, 120);
 }
@@ -656,20 +801,27 @@ function repetir() {
 function pistas() {
   const { baja, sin, sola } = INSTRUMENTOS[cancion.instrumento];
   return modo === "solo"
-    ? { cancion: "Normal", baja, sin, sola }
+    ? { cancion: "Normal", baja, sin, sola, tab: "Tab" }
     : { cancion: "Canción", sin: `Sin ${deQuien()}`, frase: "Con la frase" };
 }
 
-const archivoDe = (cual) => (cual === "frase" ? tab.frase?.audio : cancion[cual]);
+const hay = (cual) => (cual === "frase" ? Boolean(tab.frase) : cual !== "tab" || tab?.notas.length > 0);
+const archivoDe = (cual) => (cual === "frase" ? tab.frase.audio : cual === "tab" ? invoke("tocar_tab") : cancion[cual]);
+let pedidas = 0;
 
 async function escuchar(cual) {
   pista = cual;
+  const esta = ++pedidas;
   mostrarPistas();
   await intentar(async () => {
-    const archivo = archivoDe(cual);
-    const suena = metronomo ? await invoke("con_metronomo", { pista: archivo }) : archivo;
-    // si mientras tanto se eligió otra cosa, esta ya no va
-    if (pista === cual && archivoDe(cual) === archivo) reproductor.ponerFuente(convertFileSrc(suena));
+    try {
+      const archivo = await archivoDe(cual);
+      const suena = metronomo ? await invoke("con_metronomo", { pista: archivo }) : archivo;
+      if (esta === pedidas) reproductor.ponerFuente(convertFileSrc(suena));
+    } catch (error) {
+      // si mientras tanto se eligió otra cosa, esta ya no importa
+      if (esta === pedidas) throw error;
+    }
   });
 }
 
@@ -680,7 +832,7 @@ function alternarMetronomo() {
 }
 
 function siguientePista() {
-  const cuales = Object.keys(pistas()).filter(archivoDe);
+  const cuales = Object.keys(pistas()).filter(hay);
   escuchar(cuales[(cuales.indexOf(pista) + 1) % cuales.length]);
 }
 
@@ -689,7 +841,8 @@ function mostrarPistas() {
     ...Object.entries(pistas()).map(([cual, nombre]) => {
       const boton = document.createElement("button");
       boton.textContent = nombre;
-      boton.disabled = !archivoDe(cual);
+      boton.disabled = !hay(cual);
+      if (cual === "tab") boton.title = "Una guitarra toca lo que dice la tab, en lugar de la grabación";
       boton.setAttribute("aria-pressed", cual === pista);
       boton.onclick = () => escuchar(cual);
       return boton;
@@ -711,6 +864,7 @@ reproductor.alCambiar = () => {
   $("oir").lastElementChild.textContent = reproductor.sonando ? "Pausar" : "Escuchar";
   $("tocar").setAttribute("aria-label", accion);
   $("tocar").title = `${accion} (espacio)`;
+  if (reproductor.sonando && vacio) elegir(null);
   if (!practica.activa) return;
   if (reproductor.sonando) {
     // se escucha cómo va, y al pausar se vuelve a la nota en que se estaba
@@ -746,7 +900,7 @@ function cuadro(ahora) {
   if (abierto >= 1) destello = null;
   // detenida, la ventana no gasta: solo se dibuja si algo cambió
   const quieto = vista === "trabajo" ? !reproductor.sonando && !destello : vista === "inicio" && impulsos.every((i) => i === 0);
-  const estado = [vista, t, zoom, elegida, acorde, posicion, tab, destello, practica.activa, practica.actual, porSacar, reproductor.bucle, oscuro.matches, document.fonts.status];
+  const estado = [vista, t, zoom, elegida, arrastrada, vacio, escrito, acorde, posicion, tab, destello, practica.activa, practica.actual, porSacar, reproductor.bucle, oscuro.matches, document.fonts.status];
   estado.push(...["tab", "cancion", "cuerdas"].flatMap((id) => [$(id).clientWidth, $(id).clientHeight]), devicePixelRatio);
   if (quieto && estado.every((valor, i) => valor === ultimo[i])) return;
   ultimo = estado;
@@ -767,7 +921,7 @@ function cuadro(ahora) {
     });
     if (!tab) return;
     const esperadas = practica.activa && !sonando ? practica.paso.notas.map((n) => n.id) : null;
-    dibujarTab($("tab"), tab, { t, zoom, bucle, elegida, acorde, sonando, vibrar: sonando && !calmo.matches, esperadas });
+    dibujarTab($("tab"), conLaArrastrada(), { t, zoom, bucle, elegida, vacio, escrito, acorde, sonando, vibrar: sonando && !calmo.matches, esperadas });
     dibujarMastil($("mastil"), tab, t, {
       eleccion: eleccion(),
       posicion: enSolo ? null : tab.posiciones[posicion],
@@ -819,6 +973,13 @@ function elegirRango(canvas, { dur, elegido, alArrastrar, alSoltar, alTocar }) {
   canvas.onpointercancel = () => (origen = null);
 }
 
+/** La tab con la nota que se arrastra donde va quedando. */
+function conLaArrastrada() {
+  if (!arrastrada) return tab;
+  const notas = tab.notas.map((n) => (n.id === arrastrada.id ? arrastrada : n)).sort((a, b) => a.ini - b.ini);
+  return { ...tab, notas };
+}
+
 /** En la canción entera se marca el solo que se va a sacar o, al improvisar, lo que se repite. */
 const tramoALaVista = () => (modo === "solo" ? (porSacar ?? tab?.tramo) : reproductor.bucle);
 
@@ -860,7 +1021,10 @@ elegirRango($("melodia"), {
     ponerBucle(bucle.hasta - bucle.desde > 0.4 ? bucle : null);
     reproductor.ir(bucle.desde);
   },
-  alTocar: irA,
+  alTocar: (t) => {
+    if (t < reproductor.bucle?.desde || t > reproductor.bucle?.hasta) ponerBucle(null);
+    irA(t);
+  },
 });
 
 {
@@ -870,33 +1034,72 @@ elegirRango($("melodia"), {
     const nota = notaEn(canvas, tab, reproductor.t, zoom, x, y);
     return { nota, indice: nota ? -1 : acordeEn(canvas, tab, reproductor.t, zoom, x, y) };
   };
+  /** Si el puntero toma la nota elegida para moverla, o su orilla para alargarla. Lo demás arrastra la tab. */
+  const queToma = (e) => {
+    const nota = !practica.activa && !reproductor.sonando && notaElegida();
+    if (!nota) return null;
+    if (enSuAsa(canvas, tab, nota, reproductor.t, zoom, e.offsetX, e.offsetY)) return "orilla";
+    return bajo(e).nota === nota ? "nota" : null;
+  };
+  /** La nota como va quedando. Se mueve en el tiempo o de cuerda, no las dos cosas: así no se corre sin querer. */
+  const arrastrar = ({ toma, eje, nota }, dx, y) => {
+    const { desde, hasta } = editable();
+    if (toma === "orilla") {
+      const sigue = tab.notas.find((n) => n.cuerda === nota.cuerda && n.ini > nota.ini)?.ini ?? hasta;
+      return { ...nota, fin: Math.max(nota.ini + 0.05, Math.min(sigue, calzar(nota.fin + dx / zoom, nota.id))) };
+    }
+    if (eje === "x") {
+      const dura = nota.fin - nota.ini;
+      const ini = Math.max(desde, Math.min(hasta - dura, calzar(nota.ini + dx / zoom, nota.id)));
+      return { ...nota, ini, fin: ini + dura };
+    }
+    const cuerda = puntoEn(canvas, tab, reproductor.t, zoom, 0, y)?.cuerda;
+    return { ...nota, ...lugaresDe(nota).find((l) => l.cuerda === cuerda) };
+  };
+  const dejar = async ({ toma, eje, nota }) => {
+    const { ini, fin, cuerda } = arrastrada;
+    if (toma === "nota" && eje === "y") {
+      if (cuerda !== nota.cuerda) await cambiar({ tipo: "mover", nota: nota.id, cuerda });
+    } else if (ini !== nota.ini || fin !== nota.fin) await enSuTramo({ tipo: "correr", nota: nota.id, ini, fin });
+    arrastrada = null;
+  };
   canvas.onpointerdown = (e) => {
-    agarre = { x: e.clientX, t: reproductor.t, sonaba: reproductor.sonando, movido: false };
+    agarre = { x: e.clientX, y: e.clientY, t: reproductor.t, sonaba: reproductor.sonando, eje: null, toma: queToma(e), nota: notaElegida() };
     canvas.setPointerCapture(e.pointerId);
   };
   canvas.onpointermove = (e) => {
     if (!agarre) {
       const { nota, indice } = bajo(e);
-      return void canvas.classList.toggle("sobre-nota", Boolean(nota) || indice >= 0);
+      const toma = queToma(e);
+      canvas.classList.toggle("sobre-nota", !toma && (Boolean(nota) || indice >= 0));
+      canvas.classList.toggle("sobre-elegida", toma === "nota");
+      canvas.classList.toggle("sobre-orilla", toma === "orilla");
+      return;
     }
-    if (!agarre.movido && Math.abs(e.clientX - agarre.x) > 4) {
-      agarre.movido = true;
+    const [dx, dy] = [e.clientX - agarre.x, e.clientY - agarre.y];
+    if (!agarre.eje && Math.max(Math.abs(dx), agarre.toma ? Math.abs(dy) : 0) > 4) {
+      agarre.eje = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
       reproductor.pausar();
     }
-    if (agarre.movido) reproductor.ir(agarre.t - (e.clientX - agarre.x) / zoom);
+    if (!agarre.eje) return;
+    if (agarre.toma) arrastrada = arrastrar(agarre, dx, e.offsetY);
+    else reproductor.ir(agarre.t - dx / zoom);
   };
   canvas.onpointerup = (e) => {
     if (!agarre) return;
-    if (!agarre.movido) {
+    if (!agarre.eje) {
       const { nota, indice } = bajo(e);
+      const punto = !agarre.sonaba && puntoEn(canvas, tab, reproductor.t, zoom, e.offsetX, e.offsetY);
       if (practica.activa) nota && irA(nota.ini);
       else if (indice >= 0) elegirAcorde(indice);
+      else if (!nota && punto) ponerVacio(punto.segundo, punto.cuerda);
       else elegir(nota);
-    } else if (agarre.sonaba) reproductor.tocar();
+    } else if (agarre.toma) dejar(agarre);
+    else if (agarre.sonaba) reproductor.tocar();
     else if (practica.activa) irA(reproductor.t);
     agarre = null;
   };
-  canvas.onpointercancel = () => (agarre = null);
+  canvas.onpointercancel = () => (agarre = arrastrada = null);
   canvas.onwheel = (e) => {
     e.preventDefault();
     if (!practica.activa) reproductor.ir(reproductor.t + (e.deltaX || e.deltaY) / zoom);
@@ -906,13 +1109,18 @@ elegirRango($("melodia"), {
 {
   const canvas = $("mastil");
   const bajo = (e) => {
-    const { nota, lugares } = eleccion() || {};
-    return nota && { nota, lugar: lugarEn(canvas, tab, lugares, e.offsetX, e.offsetY) };
+    const que = !practica.activa && eleccion();
+    return que ? lugarEn(canvas, tab, { eleccion: que, posicion: modo === "solo" ? null : tab.posiciones[posicion] }, e.offsetX, e.offsetY) : null;
   };
-  canvas.onpointermove = (e) => canvas.classList.toggle("sobre-lugar", Boolean(bajo(e)?.lugar));
+  canvas.onpointermove = (e) => canvas.classList.toggle("sobre-lugar", Boolean(bajo(e)));
   canvas.onclick = (e) => {
-    const { nota, lugar } = bajo(e) ?? {};
-    if (lugar && lugar.cuerda !== nota.cuerda) cambiar({ tipo: "mover", nota: nota.id, cuerda: lugar.cuerda });
+    const lugar = bajo(e);
+    if (!lugar) return;
+    const nota = notaElegida();
+    // la misma altura en otra cuerda conserva el bend
+    const igual = nota && lugaresDe(nota).some((l) => l.cuerda === lugar.cuerda && l.traste === lugar.traste);
+    if (!igual) pisar(lugar.cuerda, lugar.traste);
+    else if (lugar.cuerda !== nota.cuerda) cambiar({ tipo: "mover", nota: nota.id, cuerda: lugar.cuerda });
   };
 }
 
@@ -963,16 +1171,21 @@ addEventListener("keydown", (e) => {
   if (e.target === $("velocidad") && e.key.startsWith("Arrow")) return;
   if (e.target === $("en-toda") && e.key === " ") return;
   if (e.target.tagName === "BUTTON" && [" ", "Enter"].includes(e.key)) return;
+  if (e.key === "Escape" && document.querySelector(":popover-open")) return; // cierra eso y nada más
   const conNota = elegida !== null;
+  const segundos = (cuantos) => reproductor.ir(reproductor.t + cuantos);
+  const velocidad = (cuanto) => ponerVelocidad(Number($("velocidad").value) + cuanto);
   const soltarTramo = () => ((porSacar = null), mostrarAyuda());
   const siempre = { " ": alternar, Escape: soltarTramo };
   const conTab = tab && {
-    ArrowLeft: () => reproductor.ir(reproductor.t - 1),
-    ArrowRight: () => reproductor.ir(reproductor.t + 1),
-    ArrowUp: () => (conNota ? moverElegida(1) : ponerVelocidad(Number($("velocidad").value) + 5)),
-    ArrowDown: () => (conNota ? moverElegida(-1) : ponerVelocidad(Number($("velocidad").value) - 5)),
-    Enter: () => elegir(tab.notas.findLast((n) => n.ini <= reproductor.t + 0.05) ?? tab.notas[0]),
-    Escape: () => (porSacar ? soltarTramo() : elegir(null)),
+    ArrowLeft: () => (vacio ? moverVacio(-1, 0) : conNota ? elegirVecina(-1) : segundos(-1)),
+    ArrowRight: () => (vacio ? moverVacio(1, 0) : conNota ? elegirVecina(1) : segundos(1)),
+    ArrowUp: () => (vacio ? moverVacio(0, 1) : conNota ? moverElegida(1) : velocidad(5)),
+    ArrowDown: () => (vacio ? moverVacio(0, -1) : conNota ? moverElegida(-1) : velocidad(-5)),
+    Enter: () => (escrito ? ponerEscrito() : elegir(tab.notas.findLast((n) => n.ini <= reproductor.t + 0.05) ?? tab.notas[0])),
+    Escape: () => (porSacar ? soltarTramo() : vacio || conNota || acorde !== null ? elegir(null) : ponerBucle(null)),
+    ...(editable() && { a: agregarAqui }),
+    ...((vacio || conNota) && Object.fromEntries([..."0123456789"].map((digito) => [digito, () => escribirTraste(digito)]))),
     l: repetir,
     g: siguientePista,
     m: alternarMetronomo,
@@ -984,6 +1197,7 @@ addEventListener("keydown", (e) => {
   if (practica.activa) {
     delete conTab.Enter;
     delete conTab.f;
+    delete conTab.a;
     conTab.Escape = () => practica.terminar();
     if (!reproductor.sonando) {
       conTab.ArrowLeft = () => practica.ir(practica.actual - 1);
@@ -1003,10 +1217,13 @@ $("otra").onclick = irAlInicio;
 $("exportar").onclick = exportar;
 $("sacar").onclick = () => sacar(porSacar);
 $("borrar").onclick = borrarElegida;
+$("traste-menos").onclick = () => pisar(notaElegida().cuerda, notaElegida().traste - 1);
+$("traste-mas").onclick = () => pisar(notaElegida().cuerda, notaElegida().traste + 1);
 $("deshacer").onclick = deshacer;
 $("tocar").onclick = $("oir").onclick = alternar;
 $("atras").onclick = compasAtras;
 $("repetir").onclick = repetir;
+$("no-repetir").onclick = () => ponerBucle(null);
 $("metronomo").onclick = alternarMetronomo;
 $("practicar").onclick = alternarPractica;
 $("entrada").onchange = (e) => {
@@ -1039,11 +1256,15 @@ $("cancelar").onclick = () => {
   invoke("cancelar");
 };
 
+$("actualizar").onclick = actualizar;
+
 listen("avance", ({ payload }) => alAvanzar(payload));
+listen("actualizando", alActualizar);
 
 if (!navigator.userAgent.includes("Mac")) $("tecla-mando").textContent = "Ctrl";
 leerColores();
 oscuro.addEventListener("change", leerColores);
 $("afinacion").append(...(await invoke("afinaciones")).map(([clave, nombre]) => new Option(nombre, clave)));
 irAlInicio();
+buscarVersion();
 requestAnimationFrame(cuadro);

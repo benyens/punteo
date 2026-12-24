@@ -42,6 +42,10 @@
         <p>Separo los instrumentos y paso a guitarra el solo que elijas, aunque sea de saxo o de piano. Sirve mp3, m4a, flac o wav, y nada sale de tu computador.</p>
         <button id="elegir" class="principal"><svg><use href="#i-abrir"/></svg>Elegir archivo</button>
       </div>
+      <div id="novedad">
+        <p id="version" aria-live="polite"></p>
+        <button id="actualizar" title="La baja, la instala y vuelve a abrir Punteo" hidden>Actualizar</button>
+      </div>
     </div>
     <div id="anteriores" hidden>
       <header><h2>Tus canciones</h2><span id="ocupan"></span></header>
@@ -91,7 +95,7 @@
 
     <div id="practica" hidden>
       <div id="atril">
-        <canvas id="tab" tabindex="0" role="img" aria-label="Tablatura. Arrastra para moverte, toca una nota o un acorde para corregirlo."></canvas>
+        <canvas id="tab" tabindex="0" role="img" aria-label="Tablatura. Arrastra para moverte, toca una nota o un acorde para corregirlo, o una cuerda para agregar una nota."></canvas>
         <div id="esquina">
           <div class="grupo" role="group" aria-label="Zoom de la tab">
             <button id="alejar" aria-label="Alejar" title="Alejar"><svg><use href="#i-menos"/></svg></button>
@@ -104,13 +108,16 @@
         <h2>Atajos de teclado</h2>
         <dl>
           <dt><kbd>Espacio</kbd></dt><dd>Tocar o pausar</dd>
-          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moverse un segundo</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moverse un segundo, o a la nota vecina de la elegida</dd>
           <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Velocidad, o cambiar de cuerda la nota elegida</dd>
           <dt><kbd>L</kbd></dt><dd>Repetir el compás, o cuatro si improvisas</dd>
-          <dt><kbd>G</kbd></dt><dd>Bajar, apagar o dejar solo el instrumento</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Soltar la nota elegida, o dejar de repetir</dd>
+          <dt><kbd>G</kbd></dt><dd>Bajar, apagar o dejar solo el instrumento, u oír la tab</dd>
           <dt><kbd>M</kbd></dt><dd>Metrónomo</dd>
           <dt><kbd>N</kbd></dt><dd>Nota a nota. Ahí, <kbd>←</kbd> <kbd>→</kbd> cambian de nota</dd>
           <dt><kbd>Enter</kbd></dt><dd>Elegir la nota que está sonando</dd>
+          <dt><kbd>0</kbd> a <kbd>24</kbd></dt><dd>Cambiar el traste de la elegida</dd>
+          <dt><kbd>A</kbd></dt><dd>Agregar una nota donde va la canción</dd>
           <dt><kbd>Suprimir</kbd></dt><dd>Borrar la nota elegida</dd>
           <dt><kbd id="tecla-mando">⌘</kbd> <kbd>Z</kbd></dt><dd>Deshacer</dd>
           <dt class="improvisar"><kbd>F</kbd></dt><dd class="improvisar">Pedir otra frase</dd>
@@ -119,7 +126,16 @@
       </div>
       <div id="editor">
         <p id="nota"></p>
-        <div id="lugares" class="grupo" role="group" aria-label="Tocarla en otra cuerda"></div>
+        <div id="lugar" hidden>
+          <span>Cuerda</span>
+          <div id="lugares" class="grupo" role="group" aria-label="Tocarla igual en otra cuerda"></div>
+          <span>Traste</span>
+          <div class="grupo" role="group" aria-label="Traste">
+            <button id="traste-menos" aria-label="Un traste menos" title="Un traste menos"><svg><use href="#i-menos"/></svg></button>
+            <output id="traste"></output>
+            <button id="traste-mas" aria-label="Un traste más" title="Un traste más"><svg><use href="#i-mas"/></svg></button>
+          </div>
+        </div>
         <div id="acorde" hidden>
           <div class="selector"><select id="raiz" aria-label="Raíz del acorde"></select><svg><use href="#i-abajo"/></svg></div>
           <div class="selector"><select id="clase" aria-label="Tipo de acorde"></select><svg><use href="#i-abajo"/></svg></div>
@@ -131,6 +147,7 @@
           <div id="nivel" role="meter" aria-label="Volumen que llega" aria-valuemin="0" aria-valuemax="100"></div>
           <div class="selector"><select id="entrada" aria-label="Entrada de audio" title="Entrada de audio"></select><svg><use href="#i-abajo"/></svg></div>
         </div>
+        <button id="no-repetir" title="Dejar de repetir (Esc)" hidden>Dejar de repetir</button>
         <button id="quitar" class="improvisar" hidden>Quitar frase</button>
         <button id="idear" class="improvisar" title="Inventa cuatro compases para tocar aquí (F)"><svg><use href="#i-frase"/></svg><span></span></button>
         <button id="practicar" aria-pressed="false" title="Te espera en cada nota y avanza cuando la tocas (N)"><svg><use href="#i-oido"/></svg>Nota a nota</button>
@@ -166,7 +183,7 @@
         <button id="repetir" aria-pressed="false" title="Repetir el compás (L)"><svg><use href="#i-repetir"/></svg><span>Repetir</span></button>
         <button id="subir" aria-pressed="false" title="Cada vez que se repite, sube la velocidad 5% hasta llegar a 100%" disabled>Acelerar</button>
         <button id="metronomo" aria-pressed="false" aria-label="Metrónomo" title="Metrónomo (M)"><svg><use href="#i-metronomo"/></svg></button>
-        <label id="ritmo">Velocidad <input id="velocidad" type="range" min="25" max="110" step="5" value="100" list="normal"><datalist id="normal"><option value="100"></option></datalist><output id="porciento">100%</output></label>
+        <label id="ritmo" title="Velocidad"><span>Velocidad</span><input id="velocidad" type="range" min="25" max="110" step="5" value="100" list="normal"><datalist id="normal"><option value="100"></option></datalist><output id="porciento">100%</output></label>
         <div id="mezcla" title="Cambiar lo que suena (G)">
           <span id="de-quien" class="solo"></span>
           <div id="pistas" class="grupo" role="group" aria-label="Qué se escucha"></div>

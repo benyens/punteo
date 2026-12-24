@@ -6,6 +6,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# si se sube algo encima, solo importa lo último
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: 0.3.${{ github.run_number }}
+
 jobs:
   mac:
     runs-on: macos-15
@@ -19,11 +30,16 @@ jobs:
         run: cargo test --release
       - name: Armar la app
         working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build
+        run: npx --yes @tauri-apps/cli@2 build --config "{\"version\":\"$VERSION\"}"
+      # el .dmg es para instalarla la primera vez; el .tar.gz, para que se actualice sola
+      - run: |
+          mkdir entrega
+          cp target/release/bundle/dmg/*.dmg entrega/Punteo-mac.dmg
+          COPYFILE_DISABLE=1 tar -czf entrega/Punteo-mac.tar.gz -C target/release/bundle/macos Punteo.app
       - uses: actions/upload-artifact@v4
         with:
           name: Punteo para Mac
-          path: target/release/bundle/dmg/*.dmg
+          path: entrega
           if-no-files-found: error
 
   # se arma desde Linux con MinGW: no necesita Visual Studio ni el SDK de Vulkan
@@ -44,11 +60,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Armar el instalador
         working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build --target x86_64-pc-windows-gnu --bundles nsis
+        run: npx --yes @tauri-apps/cli@2 build --target x86_64-pc-windows-gnu --bundles nsis --config "{\"version\":\"$VERSION\"}"
+      - run: |
+          mkdir entrega
+          cp target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe entrega/Punteo-windows.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Punteo para Windows
-          path: target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe
+          path: entrega
           if-no-files-found: error
 
   # abre la app instalada en un Windows de verdad y guarda una foto de la ventana
@@ -62,7 +81,7 @@ jobs:
           name: Punteo para Windows
       - shell: pwsh
         run: |
-          Start-Process (Get-Item *.exe) -ArgumentList '/S' -Wait
+          Start-Process .\Punteo-windows.exe -ArgumentList '/S' -Wait
           $app = Start-Process "$env:LOCALAPPDATA\Punteo\punteo.exe" -PassThru
           Start-Sleep 20
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -76,3 +95,50 @@ jobs:
         with:
           name: Ventana en Windows
           path: ventana.png
+
+  # lo que la app busca al abrirse, en app/src-tauri/src/actualizar.rs
+  publicar:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [mac, windows-abre]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Punteo para *
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CAMBIOS: ${{ github.event.head_commit.message }}
+        run: |
+          archivo() { jq -n --arg nombre "$1" --arg sha256 "$(sha256sum "$1" | cut -d' ' -f1)" '$ARGS.named'; }
+          jq -n --arg version "$VERSION" \
+            --argjson windows "$(archivo Punteo-windows.exe)" --argjson mac "$(archivo Punteo-mac.tar.gz)" '$ARGS.named' | tee version.json
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Punteo $VERSION" --notes "$CAMBIOS" \
+            Punteo-windows.exe Punteo-mac.dmg Punteo-mac.tar.gz version.json
+
+  # la versión anterior se instala, se abre y aprieta Actualizar: tiene que terminar abierta la recién publicada
+  se-actualiza:
+    needs: publicar
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          anterior=$(gh release list --limit 2 --json tagName --jq '.[1].tagName // empty')
+          echo "ANTERIOR=$anterior" >> "$GITHUB_ENV"
+          [ -z "$anterior" ] || gh release download "$anterior" --pattern "Punteo-*"
+      - if: env.ANTERIOR != '' && runner.os == 'Windows'
+        shell: pwsh
+        run: .github/se-actualiza.ps1
+      - if: env.ANTERIOR != '' && runner.os == 'macOS'
+        run: bash .github/se-actualiza.sh

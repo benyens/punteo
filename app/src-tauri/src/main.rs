@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actualizar;
 mod audio;
 mod biblioteca;
+mod descarga;
 mod en_vivo;
 mod improvisacion;
 mod modelo;
@@ -13,7 +15,7 @@ use std::time::Duration;
 use anyhow::Context;
 use nucleo::{
     Acorde, Afinacion, Analisis, Cambio, Cancion, Escala, Formato, Instrumento, NotaTab, Papel, Pistas, Posicion,
-    Pulso, Resumen, Tab, Tramo, corregir, escuchar, exportar, nombres, papeles, posiciones, sonar,
+    Pulso, Resumen, Tab, Tramo, corregir, escuchar, exportar, nombres, papeles, posiciones,
 };
 use separador::Avance;
 use serde::{Deserialize, Serialize};
@@ -323,6 +325,16 @@ fn deshacer(estado: State<Estado>) -> Respuesta<VistaTab> {
     })
 }
 
+/// La canción sin el instrumento y, en su lugar, lo que dice la tab.
+#[tauri::command(async)]
+fn tocar_tab(estado: State<Estado>) -> Respuesta<PathBuf> {
+    con_la_abierta(&estado, |a| {
+        let Analisis { tramo, cents, .. } = a.sesion.as_ref().context(SIN_TRAMO)?.analisis;
+        let oidas: Vec<_> = a.tab().into_iter().flat_map(|tab| tab.notas).map(|n| n.oida).collect();
+        a.audios.con_guitarra("tab", &oidas, cents, tramo)
+    })
+}
+
 #[tauri::command(async)]
 fn improvisar(estado: State<Estado>, accion: Accion) -> Respuesta<VistaImprovisacion> {
     con_la_abierta(&estado, |a| {
@@ -349,18 +361,13 @@ fn ver_improvisacion(
     let mut notas = improvisacion.tab().map_or_else(Vec::new, |tab| tab.notas);
     let mut frase = None;
     if let Some(Idea { analisis, posicion, .. }) = improvisacion.idea() {
-        let Tramo { desde, hasta } = analisis.tramo;
+        let tramo = analisis.tramo;
         let oidas: Vec<_> = notas.iter().map(|n| n.oida.clone()).collect();
-        let audio = audios
-            .mezcla("frase", &(analisis.tramo, &oidas), |ruta| {
-                let guitarra = sonar(&oidas, resumen.cents, hasta - desde);
-                audio::sumar_guitarra(&audios.sin(), ruta, &guitarra, desde)
-            })
-            .context("No se pudo guardar el audio de la frase")?;
-        frase = Some(VistaFrase { tramo: analisis.tramo, posicion: *posicion, audio });
+        let audio = audios.con_guitarra("frase", &oidas, resumen.cents, tramo)?;
+        frase = Some(VistaFrase { tramo, posicion: *posicion, audio });
         for nota in &mut notas {
-            nota.oida.ini += desde;
-            nota.oida.fin += desde;
+            nota.oida.ini += tramo.desde;
+            nota.oida.fin += tramo.desde;
         }
     }
     let afinacion = improvisacion.afinacion(resumen).clone();
@@ -460,8 +467,32 @@ fn con_la_abierta<T>(estado: &Estado, hacer: impl FnOnce(&mut Abierta) -> anyhow
     hacer(abierta.as_mut().ok_or("No hay ninguna canción abierta.")?).map_err(en_palabras)
 }
 
+/// Si salió una versión más nueva que esta, cuál es.
+#[tauri::command(async)]
+fn version_nueva(app: AppHandle) -> Option<String> {
+    actualizar::hay_nueva(&app.package_info().version).map(|version| version.to_string())
+}
+
+/// Baja e instala la última versión, y cierra esta. La nueva se abre sola.
+#[tauri::command(async)]
+fn actualizar_app(app: AppHandle) -> Respuesta<()> {
+    let avisar = |porcentaje| {
+        // si la ventana ya se cerró no hay a quién avisarle
+        let _ = app.emit("actualizando", porcentaje);
+    };
+    para_actualizar(&app).and_then(|carpeta| actualizar::instalar(&carpeta, avisar)).map_err(en_palabras)?;
+    app.exit(0);
+    Ok(())
+}
+
+fn para_actualizar(app: &AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_data_dir()?.join("actualizacion"))
+}
+
+const SIN_TRAMO: &str = "Primero elige un tramo.";
+
 fn guardar(a: &Abierta) -> anyhow::Result<VistaTab> {
-    let sesion = a.sesion.as_ref().context("Primero elige un tramo.")?;
+    let sesion = a.sesion.as_ref().context(SIN_TRAMO)?;
     a.carpeta.guardar_sesion(sesion).context("No se pudieron guardar los cambios")?;
     Ok(VistaTab::de(sesion))
 }
@@ -474,6 +505,8 @@ fn main() {
             let ahora = app.path().app_data_dir()?;
             // si no se puede, se intenta de nuevo la próxima vez
             let _ = biblioteca::mudar(&ahora.with_file_name("io.github.benyens.sacasolos"), &ahora);
+            // lo que se bajó para llegar a esta versión ya no sirve
+            let _ = std::fs::remove_dir_all(para_actualizar(app.handle())?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -487,12 +520,15 @@ fn main() {
             transcribir,
             cambiar,
             deshacer,
+            tocar_tab,
             improvisar,
             con_metronomo,
             entradas,
             practicar,
             dejar_de_practicar,
             exportar_a,
+            version_nueva,
+            actualizar_app,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana")

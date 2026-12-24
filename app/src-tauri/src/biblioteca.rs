@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::Context;
-use nucleo::{Analisis, Cambio, Instrumento, Resumen, Tramo, corregir};
+use nucleo::{Analisis, Cambio, Instrumento, Nota, Resumen, Tramo, corregir, sonar};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -304,6 +304,15 @@ impl Audios {
     /// La canción sin el instrumento.
     pub fn sin(&self) -> PathBuf {
         self.0.join("sin.wav")
+    }
+
+    /// La canción sin el instrumento y, en `tramo`, una guitarra tocando `notas`, que parten en 0 con él.
+    pub fn con_guitarra(&self, tipo: &str, notas: &[Nota], cents: f64, tramo: Tramo) -> anyhow::Result<PathBuf> {
+        self.mezcla(tipo, &(tramo, notas), |ruta| {
+            let guitarra = sonar(notas, cents, tramo.hasta - tramo.desde);
+            audio::sumar_guitarra(&self.sin(), ruta, &guitarra, tramo.desde)
+        })
+        .context("No se pudo preparar el audio con la guitarra")
     }
 
     /// El audio de algo que se mezcla sobre la marcha: `crear` lo escribe si todavía no está. Cada mezcla tiene su

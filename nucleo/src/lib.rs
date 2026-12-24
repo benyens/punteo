@@ -13,6 +13,7 @@
 mod acordes;
 mod afinacion;
 mod armonia;
+mod correcciones;
 mod digitacion;
 mod exportar;
 mod frases;
@@ -35,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 pub use afinacion::{Afinacion, Confianza, conocidas as afinaciones, por_clave as afinacion_por_clave};
 pub use armonia::{Acorde, Armonia, Arreglo, Clase, Escala, Modo, Papel, nombres, papeles};
+pub use correcciones::{Cambio, corregir};
 pub use exportar::{Formato, exportar};
 pub use frases::{Pedido, inventar};
 pub use mastil::{Posicion, posiciones};
@@ -298,19 +300,10 @@ pub struct Analisis {
     pub cents: f64,
 }
 
-/// Una corrección de la persona. `nota` es el índice en [`Analisis::notas`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "lowercase")]
-pub enum Cambio {
-    Mover { nota: usize, cuerda: usize },
-    Borrar { nota: usize },
-    Afinar { clave: String },
-}
-
 /// Una nota con su lugar en el mástil.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NotaTab {
-    /// Índice en [`Analisis::notas`], para referirse a ella en un [`Cambio`].
+    /// Para referirse a ella en un [`Cambio`]. No cambia aunque se agreguen o borren otras.
     pub id: usize,
     #[serde(flatten)]
     pub oida: Nota,
@@ -333,50 +326,4 @@ impl Tab {
         limites.push(self.beats.len());
         limites.windows(2).map(|p| &self.beats[p[0]..p[1]]).collect()
     }
-}
-
-/// Aplica los cambios en orden sobre el análisis. Una nota movida queda fija en su cuerda y el resto de
-/// la digitación se acomoda a ella; deshacer es sacar el último cambio y volver a llamar.
-pub fn corregir(analisis: &Analisis, cambios: &[Cambio]) -> Tab {
-    let mut afinacion = analisis.afinacion.clone();
-    let mut fijas: Vec<Option<usize>> = (0..analisis.notas.len()).map(|i| analisis.cuerdas.get(i).copied()).collect();
-    let mut borradas = vec![false; analisis.notas.len()];
-    for cambio in cambios {
-        match cambio {
-            Cambio::Mover { nota, cuerda } if *nota < fijas.len() => fijas[*nota] = Some(*cuerda),
-            Cambio::Borrar { nota } if *nota < borradas.len() => borradas[*nota] = true,
-            Cambio::Afinar { clave } => {
-                if let Some(nueva) = afinacion::por_clave(clave) {
-                    afinacion = nueva;
-                    // con otra afinación, una cuerda fijada antes ya no significa lo mismo
-                    fijas.fill(None);
-                }
-            }
-            _ => {}
-        }
-    }
-    let ids: Vec<usize> = (0..analisis.notas.len()).filter(|i| !borradas[*i]).collect();
-    let oidas: Vec<Nota> = ids.iter().map(|&i| analisis.notas[i].clone()).collect();
-    let fijas: Vec<Option<usize>> = ids.iter().map(|&i| fijas[i]).collect();
-    let lugares = digitacion::digitar(&oidas, &fijas, &afinacion.cuerdas);
-    let mut notas: Vec<NotaTab> = Vec::new();
-    for ((id, mut oida), lugar) in ids.into_iter().zip(oidas).zip(lugares) {
-        let Some(lugar) = lugar else { continue };
-        // un ligado en otra cuerda no es ligado
-        if notas.last().is_none_or(|previa: &NotaTab| previa.cuerda != lugar.cuerda) {
-            oida.ligada = false;
-            oida.slide = false;
-        }
-        notas.push(NotaTab { id, oida, cuerda: lugar.cuerda, traste: lugar.traste });
-    }
-    // en una cuerda suena una nota a la vez
-    for i in 0..notas.len() {
-        let siguiente = notas[i + 1..].iter().find(|n| n.cuerda == notas[i].cuerda && n.oida.ini > notas[i].oida.ini);
-        if let Some(ini) = siguiente.map(|n| n.oida.ini) {
-            notas[i].oida.fin = notas[i].oida.fin.min(ini);
-        }
-    }
-    let solo_oidas: Vec<Nota> = notas.iter().map(|n| n.oida.clone()).collect();
-    let beats = ritmo::cuantizar(&solo_oidas, &analisis.pulso);
-    Tab { notas, afinacion, pulso: analisis.pulso.clone(), beats }
 }
