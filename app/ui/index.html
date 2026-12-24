@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punteo</title>
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <symbol id="i-tocar" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" fill="currentColor" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="3.4"/></symbol>
+    <symbol id="i-atras" viewBox="0 0 24 24"><path d="M6 6v12M18.5 6.5 10 12l8.5 5.5z"/></symbol>
+    <symbol id="i-repetir" viewBox="0 0 24 24"><path d="M5 11V9.5A2.5 2.5 0 0 1 7.5 7H18m-3-3 3 3-3 3M19 13v1.5A2.5 2.5 0 0 1 16.5 17H6m3 3-3-3 3-3"/></symbol>
+    <symbol id="i-antes" viewBox="0 0 24 24"><path d="m14 7-5 5 5 5"/></symbol>
+    <symbol id="i-despues" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-frase" viewBox="0 0 24 24"><path d="M9 18V6.5l9-2V16"/><ellipse cx="6.5" cy="18" rx="2.5" ry="2"/><ellipse cx="15.5" cy="16" rx="2.5" ry="2"/></symbol>
+    <symbol id="i-metronomo" viewBox="0 0 24 24"><path d="M9 4h6l3.5 16h-13zM7 14.5h10M12 14.5l6-9"/></symbol>
+    <symbol id="i-oido" viewBox="0 0 24 24"><path d="M7 9.5a5 5 0 0 1 10 0c0 3.5-3.5 4-3.5 7.2A2.8 2.8 0 0 1 8.6 18.5M10 10a2 2 0 0 1 4 0c0 1.5-1.7 1.8-1.7 3.2"/></symbol>
+    <symbol id="i-abajo" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-mas" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol>
+    <symbol id="i-menos" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-borrar" viewBox="0 0 24 24"><path d="M5 7.5h14M10 7V5h4v2m3 .5-.8 11.5H7.8L7 7.5M10.5 11v5M13.5 11v5"/></symbol>
+    <symbol id="i-deshacer" viewBox="0 0 24 24"><path d="M9 5 4.5 9.5 9 14M5 9.5h9a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-exportar" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 16v3.5h14V16"/></symbol>
+    <symbol id="i-abrir" viewBox="0 0 24 24"><path d="M4 18.5v-12h5l2 2.5h9v9.5z"/></symbol>
+    <symbol id="i-teclado" viewBox="0 0 24 24"><path d="M3.5 6.5h17v11h-17zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/></symbol>
+  </defs>
+</svg>
+
+<main id="ventana" data-vista="inicio">
+
+  <p id="error" role="alert" hidden></p>
+
+  <section id="inicio" aria-labelledby="invitacion">
+    <div id="soltar">
+      <canvas id="cuerdas" aria-hidden="true"></canvas>
+      <div>
+        <h1 id="invitacion">Suelta aquí la canción</h1>
+        <p>Separo los instrumentos y paso a guitarra el solo que elijas, aunque sea de saxo o de piano. Sirve mp3, m4a, flac o wav, y nada sale de tu computador.</p>
+        <button id="elegir" class="principal"><svg><use href="#i-abrir"/></svg>Elegir archivo</button>
+      </div>
+    </div>
+    <div id="anteriores" hidden>
+      <header><h2>Tus canciones</h2><span id="ocupan"></span></header>
+      <ul id="lista"></ul>
+    </div>
+  </section>
+
+  <section id="espera">
+    <h1 id="etapa" aria-live="polite"></h1>
+    <canvas id="progreso" role="progressbar" aria-labelledby="etapa" aria-valuemin="0" aria-valuemax="100"></canvas>
+    <p id="detalle"></p>
+    <button id="cancelar">Cancelar</button>
+  </section>
+
+  <section id="trabajo" data-modo="solo">
+    <header>
+      <div id="nombre">
+        <h1 id="titulo"></h1>
+        <div id="quien">
+          <div class="selector"><select id="instrumento" aria-label="Instrumento que lleva el solo" title="De qué instrumento sacar el solo"></select><svg><use href="#i-abajo"/></svg></div>
+          <p id="consejo" title="Para quedar igual que la grabación al tocar encima"></p>
+        </div>
+      </div>
+      <div id="modo" class="grupo" role="group" aria-label="Qué vas a practicar">
+        <button data-modo="solo" aria-pressed="true">Solo</button>
+        <button data-modo="improvisar" aria-pressed="false">Improvisar</button>
+      </div>
+      <div id="afinar">
+        <label for="afinacion">Afinación</label>
+        <div class="selector"><select id="afinacion"></select><svg><use href="#i-abajo"/></svg></div>
+        <button id="porque" class="enlace" popovertarget="motivo"></button>
+        <div id="motivo" popover><p></p></div>
+      </div>
+      <button id="exportar" title="Exportar a Guitar Pro, MIDI o texto"><svg><use href="#i-exportar"/></svg><span>Exportar</span></button>
+      <button id="otra" title="Abrir otra canción"><svg><use href="#i-abrir"/></svg><span>Abrir otra</span></button>
+    </header>
+
+    <div id="franja">
+      <div id="cinta"><canvas id="cancion" role="img" aria-label="La canción entera"></canvas></div>
+      <p id="ayuda-cancion"></p>
+      <div id="opciones" hidden>
+        <div id="solos"></div>
+        <button id="sacar" class="principal">Sacar este tramo</button>
+        <button id="oir"><svg><use href="#i-tocar"/></svg><span>Escuchar</span></button>
+      </div>
+    </div>
+
+    <div id="practica" hidden>
+      <div id="atril">
+        <canvas id="tab" tabindex="0" role="img" aria-label="Tablatura. Arrastra para moverte, toca una nota o un acorde para corregirlo."></canvas>
+        <div id="esquina">
+          <div class="grupo" role="group" aria-label="Zoom de la tab">
+            <button id="alejar" aria-label="Alejar" title="Alejar"><svg><use href="#i-menos"/></svg></button>
+            <button id="acercar" aria-label="Acercar" title="Acercar"><svg><use href="#i-mas"/></svg></button>
+          </div>
+          <button id="atajos" aria-label="Atajos de teclado" title="Atajos de teclado" popovertarget="lista-atajos"><svg><use href="#i-teclado"/></svg></button>
+        </div>
+      </div>
+      <div id="lista-atajos" popover>
+        <h2>Atajos de teclado</h2>
+        <dl>
+          <dt><kbd>Espacio</kbd></dt><dd>Tocar o pausar</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Moverse un segundo</dd>
+          <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Velocidad, o cambiar de cuerda la nota elegida</dd>
+          <dt><kbd>L</kbd></dt><dd>Repetir el compás, o cuatro si improvisas</dd>
+          <dt><kbd>G</kbd></dt><dd>Bajar, apagar o dejar solo el instrumento</dd>
+          <dt><kbd>M</kbd></dt><dd>Metrónomo</dd>
+          <dt><kbd>N</kbd></dt><dd>Nota a nota. Ahí, <kbd>←</kbd> <kbd>→</kbd> cambian de nota</dd>
+          <dt><kbd>Enter</kbd></dt><dd>Elegir la nota que está sonando</dd>
+          <dt><kbd>Suprimir</kbd></dt><dd>Borrar la nota elegida</dd>
+          <dt><kbd id="tecla-mando">⌘</kbd> <kbd>Z</kbd></dt><dd>Deshacer</dd>
+          <dt class="improvisar"><kbd>F</kbd></dt><dd class="improvisar">Pedir otra frase</dd>
+          <dt class="improvisar"><kbd>,</kbd> <kbd>.</kbd></dt><dd class="improvisar">Bajar o subir de posición</dd>
+        </dl>
+      </div>
+      <div id="editor">
+        <p id="nota"></p>
+        <div id="lugares" class="grupo" role="group" aria-label="Tocarla en otra cuerda"></div>
+        <div id="acorde" hidden>
+          <div class="selector"><select id="raiz" aria-label="Raíz del acorde"></select><svg><use href="#i-abajo"/></svg></div>
+          <div class="selector"><select id="clase" aria-label="Tipo de acorde"></select><svg><use href="#i-abajo"/></svg></div>
+          <label><input id="en-toda" type="checkbox" checked>En toda la canción</label>
+        </div>
+        <button id="borrar" title="Borrar la nota" hidden><svg><use href="#i-borrar"/></svg><span>Borrar</span></button>
+        <button id="deshacer" title="Deshacer el último cambio" hidden><svg><use href="#i-deshacer"/></svg><span>Deshacer</span></button>
+        <div id="oido" hidden>
+          <div id="nivel" role="meter" aria-label="Volumen que llega" aria-valuemin="0" aria-valuemax="100"></div>
+          <div class="selector"><select id="entrada" aria-label="Entrada de audio" title="Entrada de audio"></select><svg><use href="#i-abajo"/></svg></div>
+        </div>
+        <button id="quitar" class="improvisar" hidden>Quitar frase</button>
+        <button id="idear" class="improvisar" title="Inventa cuatro compases para tocar aquí (F)"><svg><use href="#i-frase"/></svg><span></span></button>
+        <button id="practicar" aria-pressed="false" title="Te espera en cada nota y avanza cuando la tocas (N)"><svg><use href="#i-oido"/></svg>Nota a nota</button>
+      </div>
+      <canvas id="mastil" role="img" aria-label="El mástil con la nota que suena y las que vienen"></canvas>
+      <canvas id="melodia" role="img" aria-label="La melodía del tramo. Toca para saltar, arrastra para repetir un pedazo."></canvas>
+      <div id="caja" class="improvisar">
+        <div class="grupo" role="group" aria-label="Posición en el mástil">
+          <button id="bajar" aria-label="Posición anterior" title="Posición anterior (,)"><svg><use href="#i-antes"/></svg></button>
+          <output id="trastes"></output>
+          <button id="trepar" aria-label="Posición siguiente" title="Posición siguiente (.)"><svg><use href="#i-despues"/></svg></button>
+        </div>
+        <div id="escala">
+          <span>Escala</span>
+          <div class="selector"><select id="tonica" aria-label="Tónica de la escala"></select><svg><use href="#i-abajo"/></svg></div>
+          <div class="selector"><select id="modo-escala" aria-label="Tipo de escala"></select><svg><use href="#i-abajo"/></svg></div>
+        </div>
+        <ul id="leyenda">
+          <li><svg viewBox="0 0 20 20"><rect class="lleno" x="2" y="2" width="16" height="16" rx="4"/></svg>Raíz</li>
+          <li><svg viewBox="0 0 20 20"><circle class="lleno" cx="10" cy="10" r="8"/></svg>Del acorde</li>
+          <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/></svg>Calza bien</li>
+          <li><svg viewBox="0 0 20 20"><circle class="lleno" cx="10" cy="10" r="3.5"/></svg>De paso</li>
+          <li><svg viewBox="0 0 20 20"><circle class="viene" cx="10" cy="10" r="7.5"/></svg>Del que sigue</li>
+        </ul>
+      </div>
+      <div id="controles">
+        <button id="tocar" aria-label="Tocar" title="Tocar (espacio)">
+          <svg class="pua" viewBox="0 0 64 60" aria-hidden="true"><path d="M32 57C24 57 5 27 5 15 5 6 17 3 32 3s27 3 27 12c0 12-19 42-27 42z"/></svg>
+          <svg class="signo"><use href="#i-tocar"/></svg>
+        </button>
+        <p id="posicion"><strong></strong><span></span></p>
+        <button id="atras" aria-label="Volver un compás" title="Volver un compás"><svg><use href="#i-atras"/></svg></button>
+        <button id="repetir" aria-pressed="false" title="Repetir el compás (L)"><svg><use href="#i-repetir"/></svg><span>Repetir</span></button>
+        <button id="subir" aria-pressed="false" title="Cada vez que se repite, sube la velocidad 5% hasta llegar a 100%" disabled>Acelerar</button>
+        <button id="metronomo" aria-pressed="false" aria-label="Metrónomo" title="Metrónomo (M)"><svg><use href="#i-metronomo"/></svg></button>
+        <label id="ritmo">Velocidad <input id="velocidad" type="range" min="25" max="110" step="5" value="100" list="normal"><datalist id="normal"><option value="100"></option></datalist><output id="porciento">100%</output></label>
+        <div id="mezcla" title="Cambiar lo que suena (G)">
+          <span id="de-quien" class="solo"></span>
+          <div id="pistas" class="grupo" role="group" aria-label="Qué se escucha"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p id="aviso" role="status" hidden></p>
+</main>
+</body>
+</html>

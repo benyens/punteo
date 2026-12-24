@@ -1,0 +1,19 @@
+[package]
+name = "nucleo"
+description = "De pistas de audio a la tab de un solo de guitarra. No toca disco ni ventana."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+beat-this = { version = "1.1", default-features = false }
+guitarpro = "0.6"
+realfft = "3"
+rten = { version = "0.28", features = ["all-ops"] }
+rten-tensor = "0.28"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

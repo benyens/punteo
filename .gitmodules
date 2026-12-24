@@ -1,0 +1,9 @@
+[submodule "separador/nativo/BSRoformer.cpp"]
+	path = separador/nativo/BSRoformer.cpp
+	url = https://github.com/chenmozhijin/BSRoformer.cpp.git
+[submodule "separador/nativo/ggml"]
+	path = separador/nativo/ggml
+	url = https://github.com/ggml-org/ggml.git
+[submodule "separador/nativo/Vulkan-Headers"]
+	path = separador/nativo/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git

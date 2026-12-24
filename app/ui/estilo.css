@@ -1,0 +1,206 @@
+@font-face { font-family: Archivo; src: url(archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; }
+
+/* El verde surf y la placa menta de una guitarra de los sesenta. El rojo es solo para tocar y para lo que
+   suena; el amarillo, para lo que la persona eligió. */
+:root {
+  --fondo: #b9d8ca; --placa: #eef4ec; --tinta: #14211d; --suave: #3a4f47; --linea: #527766; --compas: #b4cabf;
+  --rojo: #c2301c; --sobre-rojo: #fff6ee; --dudosa: #5c7068; --niquel: #7d8b87; --bronce: #9a7132; --elegido: #f3cf6b;
+  --palisandro: #3a221d; --veta: #472b24; --traste: #b5aa9b; --hueso: #f3ead9;
+  --redondo: 4px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #17332b; --placa: #21433a; --tinta: #eaf3ec; --suave: #afcabe; --linea: #6d9786; --compas: #3a6355;
+    --rojo: #f0684b; --sobre-rojo: #1d0b06; --dudosa: #9db5aa; --niquel: #b3c0bb; --bronce: #cfa35c; --elegido: #74590f;
+    --palisandro: #2a1713; --veta: #351e19; --traste: #978b7d;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+::selection { background: var(--elegido); color: var(--tinta); }
+body { background: var(--fondo); color: var(--tinta); font: 400 1rem/1.4 Archivo, system-ui, sans-serif; caret-color: var(--rojo); -webkit-user-select: none; user-select: none; cursor: default; }
+#ventana { max-width: 100rem; min-height: 100vh; margin: auto; padding: 1rem 1.5rem; display: flex; flex-direction: column; }
+#ventana > section { display: none; flex: 1; }
+#ventana[data-vista=inicio] > #inicio, #ventana[data-vista=espera] > #espera, #ventana[data-vista=trabajo] > #trabajo { display: grid; }
+
+h1 { font-size: 1.6rem; font-weight: 750; font-stretch: 112%; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; font-weight: 650; }
+svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+button, select {
+  font: 600 .95rem/1 Archivo, system-ui, sans-serif; color: var(--tinta); background: transparent;
+  border: 1.5px solid var(--linea); border-radius: var(--redondo); min-height: 2.5rem; padding: 0 .9rem; cursor: pointer;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; white-space: nowrap; transition: background-color .15s, border-color .15s; }
+button:has(> svg) { padding-left: .7rem; }
+button:hover, select:hover { border-color: var(--tinta); background: color-mix(in srgb, var(--placa) 55%, transparent); }
+button:active { background: var(--placa); }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+button[aria-pressed=true] { background: var(--tinta); color: var(--placa); border-color: var(--tinta); }
+.principal, .principal:hover { background: var(--rojo); color: var(--sobre-rojo); border-color: var(--rojo); font-weight: 700; }
+.principal:hover { filter: brightness(1.08); }
+.principal:active { filter: brightness(.92); }
+.enlace, .enlace:hover { border: 0; background: none; padding: 0; min-height: 1.5rem; font-weight: 500; font-size: .9rem; color: var(--suave); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.enlace:hover { color: var(--tinta); }
+select, select:hover { appearance: none; background: var(--placa); padding-right: 2.2rem; max-width: 21rem; }
+.selector { position: relative; }
+.selector svg { position: absolute; right: .55rem; top: .65rem; pointer-events: none; }
+:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
+.grupo { display: flex; }
+.grupo button { border-radius: 0; margin-left: -1.5px; }
+.grupo button:hover, .grupo button[aria-pressed=true] { position: relative; }
+.grupo button:first-child { border-radius: var(--redondo) 0 0 var(--redondo); margin: 0; }
+.grupo button:last-child { border-radius: 0 var(--redondo) var(--redondo) 0; }
+.grupo button:only-child { border-radius: var(--redondo); }
+canvas { display: block; width: 100%; border-radius: var(--redondo); touch-action: none; }
+[popover] { position: fixed; inset: auto; border: 1.5px solid var(--linea); border-radius: 6px; padding: 1rem 1.2rem; background: var(--placa); color: var(--tinta); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .22); }
+
+/* inicio */
+#inicio { gap: 2.25rem; align-content: start; }
+#soltar { position: relative; display: grid; align-items: center; min-height: clamp(18rem, 48vh, 28rem); padding: 2.5rem 3rem; background: var(--placa); border-radius: 8px; overflow: hidden; outline: 2px dashed var(--linea); outline-offset: -.75rem; transition: outline-color .15s; }
+#soltar.encima { outline: 3px solid var(--rojo); }
+#soltar > div { position: relative; max-width: 27rem; display: grid; gap: 1rem; justify-items: start; }
+#soltar h1 { font-size: 2.1rem; }
+#soltar p { color: var(--suave); }
+#cuerdas { position: absolute; inset: 0; height: 100%; }
+#lista { list-style: none; padding: 0; margin-top: .6rem; border-top: 1.5px solid var(--linea); }
+#anteriores header { display: flex; justify-content: space-between; align-items: baseline; }
+#ocupan { color: var(--suave); font-variant-numeric: tabular-nums; }
+#lista li { display: flex; align-items: center; min-height: 3.1rem; border-bottom: 1.5px solid var(--linea); }
+#lista li:not(.confirmar) button { align-self: stretch; min-height: 3.1rem; border: 0; border-radius: 0; background: none; }
+#lista li:not(.confirmar) button:hover { background: var(--placa); }
+#lista li:not(.confirmar) button:first-child { flex: 1; min-width: 0; justify-content: space-between; gap: 1.5rem; padding: 0 .6rem; white-space: normal; text-align: left; }
+#lista li:not(.confirmar) button:last-child { width: 3.1rem; justify-content: center; padding: 0; color: var(--suave); }
+#lista li:not(.confirmar) button:last-child:hover { color: var(--rojo); }
+#lista .confirmar { gap: .6rem; padding: .45rem .6rem; background: var(--placa); }
+#lista .confirmar p { flex: 1; }
+#lista span { font-weight: 400; color: var(--suave); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* espera */
+#espera { gap: 1rem; justify-items: start; align-content: center; width: min(100%, 44rem); margin: auto; }
+#espera p { color: var(--suave); min-height: 2.8em; font-variant-numeric: tabular-nums; }
+#progreso { height: 7rem; }
+
+/* trabajo: la ventana entera, y la tab se queda con todo lo que sobre */
+#ventana[data-vista=trabajo] { height: 100vh; min-height: 40rem; }
+#trabajo { gap: .75rem; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+#trabajo:has(#practica:not([hidden])) { grid-template-rows: auto auto minmax(0, 1fr); }
+header { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center; }
+#nombre { flex: 1 1 9rem; min-width: 0; }
+#titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#consejo, #ayuda-cancion, #nota { color: var(--suave); }
+#quien { display: flex; flex-wrap: wrap; gap: .2rem .7rem; align-items: center; margin-top: .25rem; font-size: .95rem; }
+#instrumento { min-height: 1.75rem; padding: 0 1.8rem 0 .5rem; font-size: .9rem; }
+/* con uno solo no hay qué elegir: queda como un dato */
+#instrumento:disabled { opacity: 1; border-color: transparent; background: none; padding-left: 0; color: var(--suave); font-weight: 500; }
+#quien .selector svg { width: 1.1rem; height: 1.1rem; right: .4rem; top: .35rem; }
+#quien .selector:has(:disabled) svg { display: none; }
+#afinar { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; font-size: .95rem; }
+#motivo { max-width: 24rem; }
+
+#franja { display: grid; grid-template-columns: 1fr auto; gap: .75rem 1rem; align-items: center; align-content: start; }
+#cinta { position: relative; grid-column: 1 / -1; height: 3.5rem; }
+#cancion { background: var(--placa); cursor: crosshair; }
+#trabajo:has(#practica[hidden]) #franja { grid-template-rows: minmax(9rem, 24rem) auto auto; }
+#trabajo:has(#practica[hidden]) #cinta { height: auto; align-self: stretch; }
+#trabajo:has(#practica[hidden]) #ayuda-cancion { font-size: 1.1rem; color: var(--tinta); }
+#opciones { display: flex; flex-wrap: wrap; gap: .6rem; }
+#solos { display: contents; }
+#trabajo:has(#practica[hidden]) :is(#ayuda-cancion, #opciones) { grid-column: 1 / -1; }
+#opciones button { font-variant-numeric: tabular-nums; }
+
+#practica { display: grid; gap: .7rem; min-height: 0; grid-template-rows: minmax(11rem, 1fr) repeat(4, auto); }
+#atril { position: relative; }
+/* fuera del flujo, para que el tamaño del dibujo no empuje al de la ventana */
+#cancion, #tab { position: absolute; inset: 0; height: 100%; }
+#tab { background: var(--placa); cursor: grab; }
+#tab:active { cursor: grabbing; }
+#tab.sobre-nota { cursor: pointer; }
+#esquina { position: absolute; top: .4rem; right: .4rem; display: flex; gap: .5rem; }
+#esquina button { min-height: 2rem; padding: 0 .4rem; background: var(--placa); }
+#editor { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; min-height: 2.5rem; }
+#nota { flex: 1 1 12rem; }
+#lugares button { gap: 0; white-space: pre; }
+#acorde { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#acorde label { display: flex; gap: .45rem; align-items: center; min-height: 2.5rem; font-size: .95rem; cursor: pointer; }
+#acorde input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--tinta); cursor: pointer; }
+#oido { display: flex; gap: .75rem; align-items: center; }
+#entrada { max-width: 15rem; text-overflow: ellipsis; }
+/* se lee de lejos, con la guitarra en las manos */
+#editor:has(#oido:not([hidden])) #nota { color: var(--tinta); font-size: 1.15rem; font-weight: 650; }
+#nivel { width: 5rem; height: .6rem; border-radius: .3rem; background: linear-gradient(var(--tinta), var(--tinta)) left / calc(var(--parte, 0) * 100%) 100% no-repeat var(--compas); }
+#mastil { height: clamp(7.5rem, 18vh, 13rem); background: var(--palisandro); }
+#mastil.sobre-lugar { cursor: pointer; }
+#melodia { height: 3.25rem; background: var(--placa); cursor: crosshair; }
+
+/* improvisar */
+[data-modo=solo] .improvisar, [data-modo=improvisar] :is(#melodia, .solo) { display: none !important; }
+[data-modo=improvisar] #mastil { height: clamp(8rem, 24vh, 17rem); }
+/* arriba van los nombres de los acordes */
+[data-modo=improvisar] #esquina { top: auto; bottom: .4rem; }
+#caja { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
+#caja .grupo button { padding: 0 .5rem; }
+#trastes { display: grid; place-items: center; min-width: 9rem; margin-left: -1.5px; border-block: 1.5px solid var(--linea); font-weight: 600; font-variant-numeric: tabular-nums; }
+#escala { display: flex; gap: .5rem; align-items: center; font-size: .95rem; }
+#leyenda { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-left: auto; padding: 0; list-style: none; color: var(--suave); font-size: .9rem; }
+#leyenda li { display: flex; gap: .35rem; align-items: center; }
+#leyenda svg { width: 1rem; height: 1rem; stroke: var(--tinta); }
+#leyenda .lleno { fill: var(--tinta); }
+#leyenda .viene { fill: var(--palisandro); stroke: #f3cf6b; stroke-width: 4; }
+
+#controles { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center; }
+#tocar, #tocar:hover { position: relative; width: 4rem; height: 3.75rem; padding: 0; border: 0; background: none; border-radius: 45% 45% 50% 50%; }
+#tocar .pua { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none; fill: var(--rojo); transition: filter .15s; }
+#tocar:hover .pua { filter: brightness(1.08); }
+#tocar:active { transform: scale(.96); }
+#tocar .signo { position: relative; width: 1.9rem; height: 1.9rem; margin-top: -.55rem; color: var(--sobre-rojo); }
+#posicion { display: grid; min-width: 7.2rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+#posicion strong { font-weight: 650; }
+#posicion span { color: var(--suave); font-size: .9rem; }
+#atras, #metronomo { padding: 0 .6rem; }
+#ritmo { display: flex; gap: .6rem; align-items: center; flex: 1 1 10rem; max-width: 24rem; margin-inline: auto; font-size: .95rem; }
+#ritmo input { flex: 1; width: 4rem; min-width: 4rem; accent-color: var(--rojo); cursor: pointer; }
+#ritmo output { font-weight: 700; font-size: 1.1rem; min-width: 3.4rem; font-variant-numeric: tabular-nums; }
+
+#mezcla { display: flex; gap: .6rem; align-items: center; font-size: .95rem; }
+#mezcla button { padding: 0 .75rem; }
+
+#lista-atajos dl { display: grid; grid-template-columns: auto 1fr; gap: .55rem 1rem; margin-top: .75rem; align-items: baseline; }
+kbd { display: inline-block; min-width: 1.7rem; padding: .1rem .4rem; border: 1.5px solid var(--linea); border-radius: var(--redondo); font: 600 .85rem/1.4 Archivo, system-ui, sans-serif; text-align: center; }
+dd { margin: 0; }
+
+#error { margin-bottom: 1rem; padding: .8rem 1rem; background: var(--placa); border: 1.5px solid var(--rojo); border-radius: var(--redondo); max-width: 75ch; -webkit-user-select: text; user-select: text; }
+#aviso { position: fixed; top: 4.75rem; left: 1.5rem; pointer-events: none; padding: .75rem 1.1rem; background: var(--tinta); color: var(--placa); border-radius: var(--redondo); font-weight: 550; max-width: min(90vw, 40ch); overflow-wrap: anywhere; }
+
+@media (max-width: 1279px) {
+  #afinacion { max-width: 14rem; text-overflow: ellipsis; }
+  #afinar label, #repetir span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #repetir { padding: 0 .6rem; }
+}
+
+/* ventana angosta: media pantalla del Mac, con la tab de un lado y otra cosa del otro */
+@media (max-width: 960px) {
+  #trabajo header { flex-wrap: nowrap; }
+  #nombre { flex-basis: 8rem; }
+  #afinar { flex-wrap: nowrap; }
+  #exportar span, #otra span, :is(#lugares, #borrar, #deshacer) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #exportar, #otra, #borrar, #deshacer { padding: 0 .65rem; }
+  #afinacion { max-width: 11rem; }
+  #entrada { max-width: 10.5rem; }
+  #leyenda, #editor:has(#acorde:not([hidden])) #idear { display: none; }
+}
+
+/* ventana baja: primero se aprieta lo que acompaña, no la tab */
+@media (max-height: 740px) {
+  #ventana { padding: .7rem 1.25rem; }
+  #trabajo { gap: .55rem; }
+  #practica { gap: .5rem; }
+  #trabajo:has(#practica:not([hidden])) #cinta { height: 2.6rem; }
+  #melodia { height: 2.6rem; }
+  [data-modo=improvisar] #mastil { height: 8rem; }
+  h1 { font-size: 1.35rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

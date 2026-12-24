@@ -1,0 +1,19 @@
+[package]
+name = "separador"
+description = "Separa una canción en seis pistas con BS-RoFormer SW, en la GPU."
+links = "separador_nativo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# en Windows va siempre; en Linux sirve para probar ese mismo código
+vulkan = []
+
+[dependencies]
+anyhow = "1"
+
+[build-dependencies]
+cc = "1"
+cmake = "0.1"

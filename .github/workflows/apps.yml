@@ -1,0 +1,78 @@
+name: Apps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@v2
+      - name: Pruebas
+        run: cargo test --release
+      - name: Armar la app
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Punteo para Mac
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  # se arma desde Linux con MinGW: no necesita Visual Studio ni el SDK de Vulkan
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc-posix
+      CXX_x86_64_pc_windows_gnu: x86_64-w64-mingw32-g++-posix
+      AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc-ar-posix
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc-posix
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - name: Armar el instalador
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2 build --target x86_64-pc-windows-gnu --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Punteo para Windows
+          path: target/x86_64-pc-windows-gnu/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  # abre la app instalada en un Windows de verdad y guarda una foto de la ventana
+  windows-abre:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Punteo para Windows
+      - shell: pwsh
+        run: |
+          Start-Process (Get-Item *.exe) -ArgumentList '/S' -Wait
+          $app = Start-Process "$env:LOCALAPPDATA\Punteo\punteo.exe" -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $pantalla = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $foto = New-Object System.Drawing.Bitmap $pantalla.Width, $pantalla.Height
+          [System.Drawing.Graphics]::FromImage($foto).CopyFromScreen(0, 0, 0, 0, $foto.Size)
+          $foto.Save("$pwd\ventana.png")
+          if ($app.HasExited) { throw "La app se cerró sola, con código $($app.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Ventana en Windows
+          path: ventana.png
