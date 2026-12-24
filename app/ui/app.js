@@ -505,7 +505,7 @@ function mostrarEditor() {
       $("nota").textContent =
         repite && !frase ? `Repitiendo de ${reloj(tab.tramo.desde + repite.desde)} a ${reloj(tab.tramo.desde + repite.hasta)}.`
         : modo === "solo" ? `${enOtraOctava()}Toca una nota para corregirla, o una cuerda para agregar otra.${tab?.octavas ? "" : " Con puntos debajo, las menos seguras."}`
-        : frase ? "Toca una nota o un acorde para corregirlo, o una cuerda para agregar una nota."
+        : frase ? "Toca una nota, un acorde o una cuerda para corregir la frase."
         : "Improvisa con las notas del mástil, o pide una frase para partir. Si un acorde no es, tócalo.";
     }
     return;
