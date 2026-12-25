@@ -27,6 +27,7 @@
     <symbol id="i-deshacer" viewBox="0 0 24 24"><path d="M9 5 4.5 9.5 9 14M5 9.5h9a5 5 0 0 1 0 10h-3"/></symbol>
     <symbol id="i-exportar" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 16v3.5h14V16"/></symbol>
     <symbol id="i-abrir" viewBox="0 0 24 24"><path d="M4 18.5v-12h5l2 2.5h9v9.5z"/></symbol>
+    <symbol id="i-perilla" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="6.5"/><path d="M12 13.5 8.6 9.6M4 17.5h.01M3.2 9.5h.01M7.6 4.6h.01M12 3.2h.01M16.4 4.6h.01M20.8 9.5h.01M20 17.5h.01"/></symbol>
     <symbol id="i-teclado" viewBox="0 0 24 24"><path d="M3.5 6.5h17v11h-17zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/></symbol>
   </defs>
 </svg>
@@ -134,6 +135,7 @@
           <dt><kbd>G</kbd></dt><dd>Bajar, apagar o dejar solo el instrumento, u oír la tab</dd>
           <dt><kbd>M</kbd></dt><dd>Metrónomo</dd>
           <dt><kbd>N</kbd></dt><dd>Nota a nota. Ahí, <kbd>←</kbd> <kbd>→</kbd> cambian de nota</dd>
+          <dt class="tono"><kbd>T</kbd></dt><dd class="tono">Tono: con qué perillas suena parecido</dd>
           <dt><kbd>Enter</kbd></dt><dd>Elegir la nota que está sonando</dd>
           <dt><kbd>0</kbd> a <kbd>24</kbd></dt><dd>Cambiar el traste de la elegida</dd>
           <dt><kbd>A</kbd></dt><dd>Agregar una nota donde va la canción</dd>
@@ -172,7 +174,14 @@
         <button id="quitar" class="improvisar" hidden>Quitar frase</button>
         <button id="idear" class="improvisar" title="Inventa cuatro compases para tocar aquí (F)"><svg><use href="#i-frase"/></svg><span></span></button>
         <button id="otras" class="escalas" title="Pedir otras notas al azar (F)" hidden>Otras notas</button>
+        <button id="ver-tono" title="Con qué perillas suena parecido a la canción (T)" popovertarget="tono"><svg><use href="#i-perilla"/></svg>Tono</button>
         <button id="practicar" aria-pressed="false" title="Te espera en cada nota y avanza cuando la tocas (N)"><svg><use href="#i-oido"/></svg>Nota a nota</button>
+      </div>
+      <div id="tono" popover aria-labelledby="canal">
+        <h2 id="canal" aria-live="polite"></h2>
+        <div id="perillas"></div>
+        <p id="eco"></p>
+        <p class="nota-al-pie">Punto de partida para un ampli de tres bandas con sus perillas neutras en 5. Lo pintado es hasta dónde me puedo equivocar. Tu guitarra y tu plugin también cambian el tono, así que parte por la ganancia y termina de oído.</p>
       </div>
       <canvas id="mastil" role="img" aria-label="El mástil con la nota que suena y las que vienen"></canvas>
       <canvas id="melodia" role="img" aria-label="La melodía del tramo. Toca para saltar, arrastra para repetir un pedazo."></canvas>

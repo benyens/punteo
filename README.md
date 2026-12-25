@@ -63,6 +63,12 @@ El separador no distingue un viento de otro: si tocan dos a la vez, sale la lín
 - La tab sale de la vez que más se parece a las demás, y ahí mismo suena. Se corrige y se exporta igual que la de un solo, y cada riff guarda lo suyo. La afinación es una para todos.
 - Un riff dura entre 2 y 17 segundos y puede tener cualquier cantidad de pulsos, así que sirve para compases raros. Si dos guitarras tocan cosas distintas a la vez, salen juntas.
 
+### Tono
+
+**Tono** dice con qué perillas de un ampli suena parecida la guitarra de ese solo, o la de ese riff: ganancia, bajos, medios, agudos y reverb, de 0 a 10, y el delay en milisegundos y en figuras. Son para copiarlas en el plugin que uses.
+
+Es un punto de partida. Supone un ampli de tres bandas con todo neutro en 5, y cada perilla lleva pintado hasta dónde se puede equivocar: la que menos se deja oír es la de bajos. No distingue un ampli de otro, ni oye chorus, wah u otros efectos.
+
 ### Nota a nota
 
 **Nota a nota** detiene la canción, marca qué tocar y avanza cuando lo tocas bien. Si suena otra nota, dice cuál. Un bend cuenta cuando llega arriba, y un acorde cuando están sus notas. ← y → pasan de una nota a otra, y con espacio se escucha cómo va esa parte antes de seguir donde ibas. Si estás repitiendo un pedazo, da vueltas ahí.
@@ -101,6 +107,7 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 | G | bajar, apagar o dejar solo el instrumento, u oír la tab |
 | M | metrónomo |
 | N | nota a nota |
+| T | tono |
 | , . | en los riffs, el anterior o el siguiente |
 | F | al improvisar, otra frase; de memoria, otras notas |
 | , . | al improvisar o con escalas, bajar o subir de posición |
@@ -113,6 +120,7 @@ nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes,
             Cancion::nueva(instrumento, pista, resumen)
             cancion.transcribir(tramo, afinacion)    las notas, un Analisis; no se modifica nunca
             cancion.riffs(afinacion)                 los pedazos que se repiten, dónde va cada uno y sus notas
+            cancion.tono(analisis, cambios, veces)   en qué están las perillas del ampli, y el delay
             corregir(analisis, cambios) -> Tab       cuerda y traste, con tus cambios
             inventar(pedido) -> Analisis             una frase; con la misma semilla, siempre la misma
             estudio.leccion(afinacion, posicion)     un ejercicio de una escala, con sus acordes de fondo
@@ -147,6 +155,8 @@ En los ataques de tres notas de esos acompañamientos, salen las tres y ninguna 
 
 De cómo se toca cada nota: en 42 licks de guitarra eléctrica anotados, con redes que no habían visto ese lick, encuentra el 78% de los hammer-on y pull-off, y de los que marca, el 74% lo es; en la versión 0.3.10 eran el 29% y el 30%. De los slides encuentra 4 de cada 10 y acierta en la mitad; antes, ninguno. Los que se le pasan son casi todos de uno o dos trastes. Tres de esos licks, mezclados con batería, bajo y órgano y vueltos a separar, dieron lo mismo que solos.
 
+Las perillas del tono se midieron con tres guitarras reales grabadas sin ampli, pasadas por uno cuyas perillas se conocen: se equivoca en 1,2 puntos en la ganancia y en los medios, 1,6 en los agudos y 1,8 en los bajos. En siete grabaciones con amplis de verdad, poner lo que dice deja el espectro a 5 dB del original; dejar todo en 5, a 9. El delay lo encontró en las 29 grabaciones donde se agregó uno, con el tiempo exacto. En tres de ellas, mezcladas con una banda, pasadas a mp3 de 128 kbps y separadas de nuevo, el tiempo salió igual, pero la mezcla quedó hasta en la mitad.
+
 Los riffs se midieron en 23 canciones armadas para eso, de 6 a 8 cuerdas y en compases de 3, 4, 5 y 7, donde cada repetición se tocó distinta: el 98% de los que encuentra tiene el largo correcto, y el mapa acierta cerca del 90%. Con canciones de discos no está medido.
 
 Los solos de viento se midieron en discos de verdad, de 1938 a 1999, ya separados: 12 solos de saxo, trompeta, trombón y clarinete, con el ataque a menos de 80 ms. De lo que escribe, el 93% está bien, y encuentra el 91% de lo que suena. Esos 12 se usaron para ajustar los pesos; ajustando con siete y probando con los otros cinco, el promedio de ambos números da 89%. De piano hay un solo caso medido (93% y 85%) y de vibráfono otro (75% y 59%). La voz no está medida.
@@ -165,4 +175,4 @@ Las grabaciones son de [GuitarSet](https://zenodo.org/records/3371780) y [GOAT](
 
 ## Créditos
 
-Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. La red que oye varias cuerdas es propia (`entrenar/`) y aprendió de [GuitarSet](https://zenodo.org/records/3371780) (Xi, Bittner, Pauwels, Ye y Bello, 2018, CC BY 4.0) y de guitarras sintéticas. Las que distinguen la púa de un ligado o un slide también son propias, y aprendieron de guitar_style_dataset (Mitsou, Petrogianni y otros, 2024, MIT), de los licks y de guitarras sintéticas. Dentro de la app van también Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).
+Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. La red que oye varias cuerdas es propia (`entrenar/`) y aprendió de [GuitarSet](https://zenodo.org/records/3371780) (Xi, Bittner, Pauwels, Ye y Bello, 2018, CC BY 4.0) y de guitarras sintéticas. Las que distinguen la púa de un ligado o un slide también son propias, y aprendieron de guitar_style_dataset (Mitsou, Petrogianni y otros, 2024, MIT), de los licks y de guitarras sintéticas. La que lee las perillas aprendió solo de guitarras sintéticas. Dentro de la app van también Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).

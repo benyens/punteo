@@ -393,7 +393,7 @@ function mostrarAyuda() {
   $("ayuda-cancion").textContent = porSacar
     ? `De ${reloj(porSacar.desde)} a ${reloj(porSacar.hasta)}. ${tab?.cambios ? "Reemplaza la tab actual y tus correcciones." : "Ajusta las orillas si hace falta."}`
     : saldriaMejor
-      ? "Punteo ahora distingue los ligados y los slides de la púa. Si sacas esta tab de nuevo, pierdes tus correcciones."
+      ? "Punteo ahora distingue ligados y slides. Si sacas esta tab de nuevo, pierdes tus correcciones."
       : conTab
       ? ""
       : tab
@@ -737,6 +737,7 @@ function mostrarEditor() {
   const repite = tab && !nota && !vacio && acorde === null && !entero && reproductor.bucle;
   $("oido").hidden = !practica.activa;
   $("practicar").hidden = !tab?.notas.length || Boolean(nota) || acorde !== null;
+  $("ver-tono").hidden = $("practicar").hidden || cancion?.instrumento !== "guitarra";
   $("practicar").setAttribute("aria-pressed", practica.activa);
   $("idear").hidden = practica.activa;
   $("lugar").hidden = !nota || practica.activa;
@@ -949,6 +950,63 @@ async function exportar() {
     await invoke("exportar_a", { hoja: modo, riff: cualRiff(), ruta });
     avisar(`Tab guardada en ${ruta.split(/[\\/]/).pop()}`);
   });
+}
+
+// ---------------------------------------------------------------- tono
+
+const PERILLAS = [["ganancia", "Ganancia"], ["bajos", "Bajos"], ["medios", "Medios"], ["agudos", "Agudos"], ["reverb", "Reverb"]];
+const CANALES = [
+  [2, "Canal limpio"],
+  [4, "Crunch suave: satura solo si tocas fuerte"],
+  [6.5, "Crunch: satura parejo"],
+  [8.5, "Lead: mucha ganancia"],
+  [Infinity, "Lead a fondo: ganancia de metal"],
+];
+const conComa = (valor) => valor.toLocaleString("es-CL", { maximumFractionDigits: 1 });
+let tonoDe = null; // de qué tab es el tono que se está mostrando
+
+/** El número 0 queda abajo a la izquierda y el 10 abajo a la derecha, como en un ampli. */
+function perilla(nombre, { valor, margen }) {
+  const punto = (cuanto, radio) => {
+    const angulo = ((cuanto - 5) * 28 * Math.PI) / 180;
+    return [50 + radio * Math.sin(angulo), 50 - radio * Math.cos(angulo)].map((v) => v.toFixed(1));
+  };
+  const [desde, hasta] = [Math.max(0, valor - margen), Math.min(10, valor + margen)];
+  const largo = (hasta - desde) * 28 > 180 ? 1 : 0;
+  const numeros = Array.from({ length: 11 }, (_, n) => {
+    const [x, y] = punto(n, 43);
+    return `<text x="${x}" y="${y}">${n}</text>`;
+  });
+  const cuadro = document.createElement("figure");
+  cuadro.innerHTML = `<svg viewBox="0 0 100 92" aria-hidden="true">
+    <path class="margen" d="M${punto(desde, 32)} A32 32 0 ${largo} 1 ${punto(hasta, 32)}"/>${numeros.join("")}
+    <circle class="falda" cx="50" cy="50" r="27"/><circle class="tapa" cx="50" cy="50" r="17"/>
+    <path class="marca" d="M${punto(valor, 6)} L${punto(valor, 23)}"/></svg>
+    <figcaption><strong>${conComa(valor)}</strong>${nombre}</figcaption>`;
+  return cuadro;
+}
+
+function decirDelay(delay) {
+  if (!delay) return "Delay: no se oye uno claro.";
+  const { ms, mezcla, figura } = delay;
+  return `Delay: ${ms} ms${figura ? `, ${figura}` : ""}, con la mezcla en ${mezcla}% o algo más.`;
+}
+
+async function verTono() {
+  if (tonoDe === tab) return;
+  const suya = tab;
+  $("canal").textContent = "Escuchando la guitarra…";
+  $("perillas").replaceChildren();
+  const tono = await intentar(() => invoke("tono", { riff: cualRiff() }));
+  if (tab !== suya || !$("tono").matches(":popover-open")) return;
+  if (tono === undefined) return $("tono").hidePopover();
+  tonoDe = tab;
+  $("canal").textContent = tono ? CANALES.find(([tope]) => tono.ganancia.valor < tope)[1] : "Es muy corto para sacarle el tono";
+  if (tono) {
+    $("perillas").replaceChildren(...PERILLAS.map(([cual, nombre]) => perilla(nombre, tono[cual])));
+    $("eco").textContent = decirDelay(tono.delay);
+  }
+  ubicar($("tono"), $("ver-tono"));
 }
 
 // ---------------------------------------------------------------- nota a nota
@@ -1455,7 +1513,11 @@ function ubicar(cuadro, junto) {
 }
 for (const boton of document.querySelectorAll("[popovertarget]")) {
   const cuadro = $(boton.getAttribute("popovertarget"));
-  cuadro.ontoggle = ({ newState }) => newState === "open" && ubicar(cuadro, boton);
+  cuadro.ontoggle = ({ newState }) => {
+    if (newState !== "open") return;
+    ubicar(cuadro, boton);
+    if (cuadro === $("tono")) verTono();
+  };
 }
 
 // lo que se usó con el mouse no se queda con el foco, para que espacio y las flechas sigan siendo de la canción
@@ -1490,6 +1552,7 @@ addEventListener("keydown", (e) => {
     m: alternarMetronomo,
     ...(tab.notas.length > 0 && { n: alternarPractica }),
     ...(!conTramo() && { ",": () => moverPosicion(-1), ".": () => moverPosicion(1) }),
+    ...(conTramo() && cancion.instrumento === "guitarra" && { t: () => $("tono").togglePopover() }),
     ...(modo === "riffs" && { ",": () => cambiarDeRiff(-1), ".": () => cambiarDeRiff(1) }),
     ...(modo === "improvisar" && { f: pedirFrase }),
     ...(deMemoria() && { f: otrasNotas }),

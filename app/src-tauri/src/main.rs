@@ -16,7 +16,7 @@ use std::time::Duration;
 use anyhow::Context;
 use nucleo::{
     Acorde, Afinacion, Analisis, Cambio, Cancion, Confianza, Escala, Formato, Grado, Instrumento, Nota, NotaTab, Papel,
-    Pistas, Posicion, Pulso, Resumen, Riff, Tab, Tramo, afinacion_escrita, corregir, escuchar, exportar, nombres,
+    Pistas, Posicion, Pulso, Resumen, Riff, Tab, Tono, Tramo, afinacion_escrita, corregir, escuchar, exportar, nombres,
     papeles, posiciones, sonar,
 };
 use separador::Avance;
@@ -487,6 +487,17 @@ fn deshacer(estado: State<Estado>, riff: Option<usize>) -> Respuesta<VistaTab> {
     })
 }
 
+/// Con qué perillas suena parecido el solo, o ese riff. `null` si es muy corto.
+#[tauri::command(async)]
+fn tono(estado: State<Estado>, riff: Option<usize>) -> Respuesta<Option<Tono>> {
+    con_la_abierta(&estado, |a| {
+        let Sesion { analisis, cambios } = a.sesion(riff).context(SIN_TRAMO)?;
+        let de_un_riff = riff.zip(a.riffs.as_ref()).and_then(|(cual, riffs)| riffs.get(cual));
+        let veces = de_un_riff.map_or(std::slice::from_ref(&analisis.tramo), |r| &r.veces);
+        Ok(a.cancion.tono(analisis, cambios, veces))
+    })
+}
+
 /// La canción sin el instrumento y, en su lugar, lo que dice la tab.
 #[tauri::command(async)]
 fn tocar_tab(estado: State<Estado>, riff: Option<usize>) -> Respuesta<PathBuf> {
@@ -725,6 +736,7 @@ fn main() {
             conservar,
             deshacer,
             tocar_tab,
+            tono,
             improvisar,
             con_metronomo,
             estudiar,

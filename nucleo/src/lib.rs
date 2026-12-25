@@ -34,6 +34,7 @@ mod senal;
 mod solistas;
 mod solo;
 mod sonido;
+mod tono;
 
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +60,7 @@ use ritmo::Beat;
 pub use senal::remuestrear;
 use senal::rms;
 use solo::Curva;
+pub use tono::{Delay, Perilla, Tono};
 
 pub const SR: u32 = 44100;
 /// Sube cada vez que las guitarras se oyen mejor, para ofrecer sacar de nuevo lo que se sacó antes.
@@ -263,6 +265,27 @@ impl Cancion {
                 }
             })
             .collect()
+    }
+
+    /// Con qué perillas suena parecido lo que se transcribió. `veces` son los tramos donde se toca eso mismo: mientras más
+    /// haya para oír, mejor. `None` si aun así es muy corto.
+    pub fn tono(&self, analisis: &Analisis, cambios: &[Cambio], veces: &[Tramo]) -> Option<Tono> {
+        const SOBRA: f64 = 60.0;
+        let dur = analisis.tramo.hasta - analisis.tramo.desde;
+        let notas = corregir(analisis, cambios).notas;
+        let (mut x, mut todas) = (Vec::new(), Vec::new());
+        for (vez, k) in veces.iter().zip(0..).take(1 + (SOBRA / dur) as usize) {
+            let desde = ((vez.desde.max(0.0) * SR as f64) as usize).min(self.pista.len());
+            let hasta = desde + (dur * SR as f64) as usize;
+            x.extend_from_slice(&self.pista[desde..hasta.min(self.pista.len())]);
+            let antes = k as f64 * dur;
+            todas.extend(notas.iter().map(|n| Nota {
+                ini: n.oida.ini + antes,
+                fin: n.oida.fin + antes,
+                ..n.oida.clone()
+            }));
+        }
+        tono::leer(&remuestrear(&x, SR, SR_NOTAS), &todas, &analisis.pulso, analisis.cents)
     }
 
     /// Las notas de un tramo. Los segundos del resultado parten en `tramo.desde`. `elegida` manda sobre la afinación

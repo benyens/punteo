@@ -148,16 +148,34 @@ input[type=text] { font: 600 1.1rem/1 Archivo, system-ui, sans-serif; color: var
 #entrada { max-width: 15rem; text-overflow: ellipsis; }
 /* se lee de lejos, con la guitarra en las manos */
 #editor:has(#oido:not([hidden])) #nota { color: var(--tinta); font-size: 1.15rem; font-weight: 650; }
+#editor:has(#oido:not([hidden])) #ver-tono { display: none; }
 #nivel { width: 5rem; height: .6rem; border-radius: .3rem; background: linear-gradient(var(--tinta), var(--tinta)) left / calc(var(--parte, 0) * 100%) 100% no-repeat var(--compas); }
 #mastil { height: clamp(7.5rem, 18vh, 13rem); background: var(--palisandro); }
 #mastil.sobre-lugar { cursor: pointer; }
 #melodia { height: 3.25rem; background: var(--placa); cursor: crosshair; }
 
+/* las perillas del tono */
+#tono { width: 34rem; max-width: calc(100vw - 1.5rem); }
+#tono:popover-open { display: grid; gap: .8rem; height: max-content; align-content: start; }
+#tono:has(#perillas:empty) :is(#perillas, #eco, .nota-al-pie) { display: none; }
+#perillas { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
+#perillas figure { margin: 0; text-align: center; }
+#perillas svg { width: 100%; height: auto; display: block; stroke-width: 1; }
+#perillas .falda { fill: var(--tinta); stroke: none; }
+#perillas .tapa { fill: color-mix(in srgb, var(--tinta) 82%, var(--placa)); stroke: none; }
+#perillas .marca { stroke: var(--placa); stroke-width: 5; }
+#perillas .margen { stroke: var(--elegido); stroke-width: 7; stroke-linecap: butt; }
+@media (prefers-color-scheme: dark) { #perillas .margen { stroke: var(--bronce); } }
+#perillas text { font: 550 9.5px Archivo, system-ui, sans-serif; fill: var(--suave); stroke: none; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+#perillas figcaption { display: grid; font-size: .95rem; color: var(--suave); }
+#perillas strong { font-size: 1.35rem; font-weight: 700; line-height: 1.15; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.nota-al-pie { font-size: .9rem; color: var(--suave); }
+
 /* improvisar */
 [data-modo=solo] :is(.riffs, .improvisar, .escalas, .posicion),
 [data-modo=riffs] :is(.improvisar, .escalas, .posicion, #melodia),
-[data-modo=improvisar] :is(.solo, .riffs, .escalas, #melodia),
-[data-modo=escalas] :is(.solo, .riffs, .improvisar, #melodia, #franja, #modo, #quien, #porque, #otra) { display: none !important; }
+[data-modo=improvisar] :is(.solo, .riffs, .escalas, .tono, #ver-tono, #melodia),
+[data-modo=escalas] :is(.solo, .riffs, .improvisar, .tono, #ver-tono, #melodia, #franja, #modo, #quien, #porque, #otra) { display: none !important; }
 [data-modo=improvisar] #mastil { height: clamp(8rem, 24vh, 17rem); }
 /* arriba van los nombres de los acordes */
 :is([data-modo=improvisar], [data-modo=escalas]) #esquina { top: auto; bottom: .4rem; }
