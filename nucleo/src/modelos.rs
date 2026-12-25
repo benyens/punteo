@@ -1,18 +1,19 @@
-//! Las tres redes que escuchan: altura (SwiftF0), notas y ataques (Basic Pitch) y pulso (Beat This!).
-//! Van dentro del binario, así que cargarlas no puede fallar por un archivo perdido.
+//! Las redes que escuchan: altura (SwiftF0), notas y ataques (Basic Pitch), varias cuerdas a la vez (la
+//! propia, `entrenar/`) y pulso (Beat This!). Van dentro del binario, así que cargarlas no puede fallar por un archivo perdido.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use anyhow::anyhow;
 use beat_this::BeatThis;
-use rten::{Model, NodeId, ValueOrView, ValueView};
-use rten_tensor::NdTensor;
+use rten::{Model, NodeId, Value, ValueOrView, ValueView};
 use rten_tensor::prelude::*;
+use rten_tensor::{NdTensor, Tensor};
 
 use crate::senal::{fraccion, remuestrear, remuestrear_razon};
 
 static BASIC_PITCH: &[u8] = include_bytes!("../modelos/basic_pitch.onnx");
+static CUERDAS: &[u8] = include_bytes!("../modelos/cuerdas.onnx");
 static SWIFT_F0: &[u8] = include_bytes!("../modelos/swift_f0.onnx");
 static ESPECTRO: &[u8] = include_bytes!("../modelos/mel_spectrogram.onnx");
 static BEAT_THIS: &[u8] = include_bytes!("../modelos/beat_this_small.onnx");
@@ -97,65 +98,114 @@ pub struct Activaciones {
 }
 
 impl Activaciones {
-    /// `x`: mono a 22050 Hz. La red está hecha para La 440 y deja de oír si la guitarra está 30 o 40
-    /// cents corrida, así que primero se le corrige la velocidad.
+    /// `x`: mono a 22050 Hz.
     pub fn de(x: &[f32], cents: f64) -> Self {
-        if cents.abs() <= 6.0 {
-            return Self::sin_corregir(x);
-        }
-        let (sube, baja) = fraccion(2f64.powf(cents / 1200.0), 300);
-        let corregida = Self::sin_corregir(&remuestrear_razon(x, sube, baja));
-        let cuadro = |k: usize| {
-            ((k as f64 * sube as f64 / baja as f64).round_ties_even() as usize).min(corregida.nota.len() - 1)
-        };
-        let cuadros = x.len().div_ceil(256);
-        Self {
-            nota: (0..cuadros).map(|k| corregida.nota[cuadro(k)]).collect(),
-            ataque: (0..cuadros).map(|k| corregida.ataque[cuadro(k)]).collect(),
-        }
+        let modelo = basic_pitch();
+        let salidas = ["StatefulPartitionedCall:1", "StatefulPartitionedCall:2"].map(|n| nodo(modelo, n));
+        let [nota, ataque] = en_la_440(x, cents, |audio| correr(modelo, audio, salidas));
+        Self { nota, ataque }
     }
+}
 
-    fn sin_corregir(x: &[f32]) -> Self {
-        const SALTO: usize = 256;
-        const VENTANA: usize = 43844;
-        const CUADROS: usize = 172;
-        const BORDE: usize = 15; // cuadros de cada orilla que se botan: ahí la red ve poco contexto
-        const UTIL: usize = CUADROS - 2 * BORDE;
+/// Altura MIDI de la primera columna de [`Cuerdas`].
+pub const PRIMERA_CUERDA: i32 = 28;
+pub const TECLAS_CUERDAS: usize = 61;
+
+/// Lo mismo, de una red entrenada solo con guitarras: limpias, con distorsión y afinadas más grave.
+pub struct Cuerdas {
+    pub suena: Vec<[f32; TECLAS_CUERDAS]>,
+    pub parte: Vec<[f32; TECLAS_CUERDAS]>,
+}
+
+impl Cuerdas {
+    /// `x`: mono a 22050 Hz.
+    pub fn de(x: &[f32], cents: f64) -> Self {
         static MODELO: OnceLock<Model> = OnceLock::new();
-        let modelo = MODELO.get_or_init(|| cargar(BASIC_PITCH));
-        let salidas = ["StatefulPartitionedCall:1", "StatefulPartitionedCall:2"]
-            .map(|n| modelo.node_id(n).expect("nombre fijo del modelo"));
+        let modelo = MODELO.get_or_init(|| cargar(CUERDAS));
+        // parte del mismo espectro que Basic Pitch, ya normalizado
+        let oido = basic_pitch();
+        let espectro = nodo(oido, ESPECTRO_DE_BASIC_PITCH);
+        let salidas = ["suena", "parte"].map(|n| nodo(modelo, n));
+        let [suena, parte] = en_la_440(x, cents, |audio| {
+            let [espectro] = correr(oido, audio, [espectro]);
+            let ventanas = espectro.shape()[0];
+            let espectro = espectro.into_shape([ventanas, CUADROS, 309].as_slice());
+            correr(modelo, espectro, salidas)
+        });
+        Self { suena, parte }
+    }
+}
 
-        let total = x.len().div_ceil(SALTO).max(1);
-        let mut con_borde = vec![0f32; BORDE * SALTO];
-        con_borde.extend_from_slice(x);
-        con_borde.resize(con_borde.len() + VENTANA + UTIL * SALTO, 0.0);
-        let ventanas: Vec<usize> = (0..total.div_ceil(UTIL)).collect();
-        let mut r = Self { nota: Vec::with_capacity(total), ataque: Vec::with_capacity(total) };
-        for lote in ventanas.chunks(16) {
-            let datos: Vec<f32> = lote
-                .iter()
-                .flat_map(|v| con_borde[v * UTIL * SALTO..v * UTIL * SALTO + VENTANA].iter().copied())
-                .collect();
-            let entrada = NdTensor::from_data([lote.len(), VENTANA, 1], datos);
-            let salida = modelo
-                .run(vec![(modelo.input_ids()[0], ValueOrView::from(entrada.view()))], &salidas, None)
-                .expect("entrada con la forma que pide el modelo");
-            for (valor, destino) in salida.into_iter().zip([&mut r.nota, &mut r.ataque]) {
-                let datos = valor.into_tensor::<f32>().expect("salida f32").to_vec();
-                for ventana in datos.chunks_exact(CUADROS * NOTAS) {
-                    destino.extend(
-                        ventana[BORDE * NOTAS..(BORDE + UTIL) * NOTAS]
-                            .chunks_exact(NOTAS)
-                            .map(|c| <[f32; NOTAS]>::try_from(c).expect("88 notas")),
-                    );
-                }
+const ESPECTRO_DE_BASIC_PITCH: &str =
+    "model_1/batch_normalization/FusedBatchNormV3;model_1/batch_normalization/FusedBatchNormV33";
+const SALTO: usize = 256;
+const VENTANA: usize = 43844;
+const CUADROS: usize = 172;
+/// Cuadros de cada orilla que se botan: ahí la red ve poco contexto.
+const BORDE: usize = 15;
+const UTIL: usize = CUADROS - 2 * BORDE;
+
+fn basic_pitch() -> &'static Model {
+    static MODELO: OnceLock<Model> = OnceLock::new();
+    MODELO.get_or_init(|| cargar(BASIC_PITCH))
+}
+
+fn nodo(modelo: &Model, nombre: &str) -> NodeId {
+    modelo.node_id(nombre).expect("nombre fijo del modelo")
+}
+
+fn correr<const S: usize>(modelo: &Model, entrada: Tensor<f32>, salidas: [NodeId; S]) -> [Tensor<f32>; S] {
+    let entrada = vec![(modelo.input_ids()[0], ValueOrView::from(Value::from(entrada)))];
+    let valores = modelo.run(entrada, &salidas, None).expect("entrada con la forma que pide el modelo");
+    let valores: Vec<_> = valores.into_iter().map(|v| v.into_tensor::<f32>().expect("salida f32")).collect();
+    valores.try_into().unwrap_or_else(|_| unreachable!("una por nodo pedido"))
+}
+
+/// Las redes están hechas para La 440 y dejan de oír si la guitarra está 30 o 40 cents corrida, así que
+/// primero se le corrige la velocidad.
+fn en_la_440<const S: usize, const N: usize>(
+    x: &[f32],
+    cents: f64,
+    red: impl Fn(Tensor<f32>) -> [Tensor<f32>; S],
+) -> [Vec<[f32; N]>; S] {
+    if cents.abs() <= 6.0 {
+        return por_ventanas(x, red);
+    }
+    let (sube, baja) = fraccion(2f64.powf(cents / 1200.0), 300);
+    let cuadros = x.len().div_ceil(SALTO);
+    por_ventanas(&remuestrear_razon(x, sube, baja), red).map(|corregida| {
+        let cuadro = |k: usize| (k as f64 * sube as f64 / baja as f64).round_ties_even() as usize;
+        (0..cuadros).map(|k| corregida[cuadro(k).min(corregida.len() - 1)]).collect()
+    })
+}
+
+/// Pasa el audio por la red en ventanas que se pisan y junta las partes del medio. Cada salida trae `N`
+/// números por cuadro.
+fn por_ventanas<const S: usize, const N: usize>(
+    x: &[f32],
+    red: impl Fn(Tensor<f32>) -> [Tensor<f32>; S],
+) -> [Vec<[f32; N]>; S] {
+    let total = x.len().div_ceil(SALTO).max(1);
+    let mut con_borde = vec![0f32; BORDE * SALTO];
+    con_borde.extend_from_slice(x);
+    con_borde.resize(con_borde.len() + VENTANA + UTIL * SALTO, 0.0);
+    let ventanas: Vec<usize> = (0..total.div_ceil(UTIL)).collect();
+    let mut juntas = std::array::from_fn(|_| Vec::with_capacity(total));
+    for lote in ventanas.chunks(16) {
+        let datos: Vec<f32> =
+            lote.iter().flat_map(|v| con_borde[v * UTIL * SALTO..v * UTIL * SALTO + VENTANA].iter().copied()).collect();
+        let salidas = red(Tensor::from_data(&[lote.len(), VENTANA, 1], datos));
+        for (salida, junta) in salidas.into_iter().zip(&mut juntas) {
+            for ventana in salida.to_vec().chunks_exact(CUADROS * N) {
+                let util = ventana[BORDE * N..(BORDE + UTIL) * N].chunks_exact(N);
+                junta.extend(util.map(|c| <[f32; N]>::try_from(c).expect("N por cuadro")));
             }
         }
-        r.nota.truncate(total);
-        r.ataque.truncate(total);
-        r
     }
+    juntas.map(|mut junta| {
+        junta.truncate(total);
+        junta
+    })
 }
 
 // ---------------------------------------------------------------- pulso

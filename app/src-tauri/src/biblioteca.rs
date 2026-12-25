@@ -52,6 +52,13 @@ pub struct Sesion {
     pub cambios: Vec<Cambio>,
 }
 
+impl Sesion {
+    /// Las notas están como se oyeron; a lo más se eligió otra afinación.
+    pub fn sin_corregir(&self) -> bool {
+        self.cambios.iter().all(|c| matches!(c, Cambio::Afinar { .. }))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Ficha {
     titulo: String,
@@ -404,6 +411,7 @@ pub mod pruebas {
 
     fn analisis(instrumento: Instrumento) -> Analisis {
         Analisis {
+            oido: nucleo::OIDO,
             tramo: Tramo { desde: 1.0, hasta: 9.0 },
             instrumento,
             notas: vec![Nota::nueva(0.0, 0.5, 64)],
@@ -518,6 +526,23 @@ pub mod pruebas {
         assert_eq!(carpeta.sesion(Instrumento::Vientos), Some(saxo));
         assert_eq!(carpeta.sesion(Instrumento::Guitarra), Some(guitarra));
         assert_eq!(carpeta.ultimo_instrumento(&resumen()), Instrumento::Guitarra, "con el que se trabajó al final");
+    }
+
+    /// Hasta la 0.3.8 no se anotaba con qué versión se había sacado la tab.
+    #[test]
+    fn lo_sacado_por_una_version_anterior_se_reconoce() {
+        let guardada = |instrumento, cambios| {
+            let mut json = serde_json::to_value(Sesion { analisis: analisis(instrumento), cambios }).unwrap();
+            json["analisis"].as_object_mut().unwrap().remove("oido");
+            serde_json::from_value::<Sesion>(json).unwrap()
+        };
+        let afinada = guardada(Instrumento::Guitarra, vec![Cambio::Afinar { clave: "eb".into() }]);
+        assert!(afinada.analisis.saldria_mejor() && afinada.sin_corregir());
+        let corregida = guardada(Instrumento::Guitarra, vec![Cambio::Borrar { nota: 0 }]);
+        assert!(corregida.analisis.saldria_mejor() && !corregida.sin_corregir());
+        // los demás instrumentos se oyen igual que antes
+        assert!(!guardada(Instrumento::Vientos, Vec::new()).analisis.saldria_mejor());
+        assert!(!analisis(Instrumento::Guitarra).saldria_mejor());
     }
 
     #[test]

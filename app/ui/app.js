@@ -363,10 +363,13 @@ function mostrarAyuda() {
   }
   const solos = parteActual().posibles_solos;
   const conTab = tab?.notas.length > 0;
+  const saldriaMejor = Boolean(tab?.saldria_mejor && !porSacar);
   $("cancion").title = tab ? "Arrastra para sacar otro tramo" : "";
   $("ayuda-cancion").textContent = porSacar
     ? `De ${reloj(porSacar.desde)} a ${reloj(porSacar.hasta)}. ${tab?.cambios ? "Reemplaza la tab actual y tus correcciones." : "Ajusta las orillas si hace falta."}`
-    : conTab
+    : saldriaMejor
+      ? "Punteo ahora oye mejor las cuerdas dobles y las graves. Si sacas esta tab de nuevo, pierdes tus correcciones."
+      : conTab
       ? ""
       : tab
         ? "No encontré notas en ese tramo. Arrastra para elegir otro."
@@ -375,9 +378,10 @@ function mostrarAyuda() {
             `Encontré un solo de ${deQuien()}. Si buscabas otro, arrastra sobre la canción para marcarlo.`,
           ][solos.length] ?? `Encontré ${solos.length} solos de ${deQuien()}. Elige uno, o arrastra sobre la canción para marcar otro tramo.`;
   $("ayuda-cancion").hidden = !$("ayuda-cancion").textContent;
-  $("opciones").hidden = Boolean(tab && !porSacar);
+  $("opciones").hidden = Boolean(tab && !porSacar && !saldriaMejor);
+  $("de-nuevo").hidden = $("conservar").hidden = !saldriaMejor;
   $("sacar").hidden = !porSacar;
-  $("solos").hidden = Boolean(porSacar);
+  $("solos").hidden = Boolean(porSacar || saldriaMejor);
   $("oir").hidden = Boolean(tab);
   $("solos").replaceChildren(
     ...solos.map((solo) => {
@@ -1428,6 +1432,8 @@ $("otras").onclick = otrasNotas;
 for (const boton of $("ver").children) boton.onclick = () => verEnElMastil(boton.dataset.ver);
 $("exportar").onclick = exportar;
 $("sacar").onclick = () => sacar(porSacar);
+$("de-nuevo").onclick = () => sacar(tab.tramo);
+$("conservar").onclick = () => pedirTab("conservar");
 $("borrar").onclick = borrarElegida;
 $("traste-menos").onclick = () => pisar(notaElegida().cuerda, notaElegida().traste - 1);
 $("traste-mas").onclick = () => pisar(notaElegida().cuerda, notaElegida().traste + 1);

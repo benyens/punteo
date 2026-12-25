@@ -52,13 +52,15 @@ pub use sonido::{acompanar, clic, sonar};
 
 use afinacion::Bajo;
 use golpes::Golpes;
-use modelos::Activaciones;
+use modelos::{Activaciones, Cuerdas};
 use ritmo::Beat;
 pub use senal::remuestrear;
 use senal::rms;
 use solo::Curva;
 
 pub const SR: u32 = 44100;
+/// Sube cada vez que las guitarras se oyen mejor, para ofrecer sacar de nuevo lo que se sacó antes.
+pub const OIDO: u32 = 1;
 const SR_NOTAS: u32 = 22050;
 
 /// Las seis pistas de una canción separada, en mono a 44100 Hz y del mismo largo.
@@ -204,7 +206,7 @@ pub fn escuchar(pistas: &Pistas) -> anyhow::Result<Resumen> {
         let notas = solo::transcribir(&suena.curva, &activaciones, &golpes, &guitarra22, cents);
         motivos.extend(motivos::sacar(&notas, &pulso));
         let bajo = Bajo::de(&pistas.bajo, SR, cents);
-        afinacion = afinacion::deducir(&polifonia::notas(&activaciones, 33, 0.5), &activaciones, &bajo);
+        afinacion = afinacion::deducir(&acordes::oidas(&Cuerdas::de(&guitarra22, cents)), &bajo);
     }
     Ok(Resumen {
         afinacion,
@@ -267,7 +269,7 @@ impl Cancion {
             Instrumento::Guitarra => {
                 let golpes = Golpes::de(&activaciones, &curva, &x22);
                 let solo = solo::transcribir(&curva, &activaciones, &golpes, &x22, cents);
-                (acordes::completar(solo, &activaciones, &golpes, mas_grave), 0)
+                (acordes::juntar(solo, &Cuerdas::de(&x22, cents), mas_grave), 0)
             }
             Instrumento::Piano => mastil::acomodar(polifonia::piano(&activaciones, mas_grave), &afinacion.cuerdas),
             Instrumento::Vientos | Instrumento::Voz => {
@@ -275,6 +277,7 @@ impl Cancion {
             }
         };
         Analisis {
+            oido: OIDO,
             instrumento: self.instrumento,
             notas,
             octavas,
@@ -304,6 +307,16 @@ pub struct Analisis {
     pub pulso: Pulso,
     /// Cuánto está corrida la grabación respecto de La 440.
     pub cents: f64,
+    /// Con qué [`OIDO`] se sacó.
+    #[serde(default)]
+    pub oido: u32,
+}
+
+impl Analisis {
+    /// Una versión anterior la sacó peor de lo que saldría ahora.
+    pub fn saldria_mejor(&self) -> bool {
+        self.instrumento == Instrumento::Guitarra && self.oido < OIDO
+    }
 }
 
 /// Una nota con su lugar en el mástil.

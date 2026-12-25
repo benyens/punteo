@@ -58,6 +58,7 @@ fn alturas(analisis: &Analisis) -> Vec<i32> {
 fn a_mano(notas: Vec<Nota>, compas: usize) -> Analisis {
     let beats: Vec<f64> = (0..15).map(|i| i as f64 * 0.5).collect();
     Analisis {
+        oido: nucleo::OIDO,
         tramo: Tramo { desde: 0.0, hasta: 7.0 },
         instrumento: Instrumento::Guitarra,
         notas,
@@ -150,7 +151,7 @@ fn con_una_afinacion_mas_grave_se_oyen_las_notas_que_faltaban() {
     let cancion = escuchar(toca.iter().map(|midi| cuerda(0.4, |_| *midi as f64)).collect());
     let tramo = Tramo { desde: 0.0, hasta: cancion.dur() };
     let oye = |clave: &str| alturas(&cancion.transcribir(tramo, afinacion_por_clave(clave).as_ref()));
-    assert_eq!(oye("estandar"), [40, 38, 45, 40, 43]);
+    assert_eq!(oye("estandar"), [40, 45, 40, 43]);
     assert_eq!(oye("a-mano:28,33,40,45,50,54"), toca);
 }
 

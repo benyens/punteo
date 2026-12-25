@@ -101,6 +101,8 @@ struct VistaTab {
     cents: f64,
     octavas: i32,
     cambios: usize,
+    /// Se sacó con una versión que oía peor, y tiene correcciones que se perderían al sacarla de nuevo.
+    saldria_mejor: bool,
 }
 
 #[derive(Serialize)]
@@ -168,6 +170,7 @@ impl VistaEjercicio {
                 cents: 0.0,
                 octavas: 0,
                 cambios: 0,
+                saldria_mejor: false,
             },
             acordes: e.leccion.acordes.iter().map(|&acorde| VistaAcorde::de(acorde, &escala)).collect(),
             grados: pedido.estudio.grados(),
@@ -208,6 +211,7 @@ impl VistaTab {
             cents,
             octavas,
             cambios: sesion.cambios.len(),
+            saldria_mejor: sesion.analisis.saldria_mejor(),
         }
     }
 }
@@ -287,14 +291,17 @@ fn retomar(carpeta: &Carpeta, instrumento: Option<Instrumento>) -> Option<Abiert
     let (titulo, resumen) = carpeta.resumen()?;
     let instrumento = instrumento.unwrap_or_else(|| carpeta.ultimo_instrumento(&resumen));
     let (audios, pista) = carpeta.abrir(instrumento).ok()?;
-    Some(Abierta {
-        titulo,
-        cancion: Cancion::nueva(instrumento, audio::a_mono(&pista), resumen),
-        sesion: carpeta.sesion(instrumento),
-        improvisacion: carpeta.improvisacion(),
-        audios,
-        carpeta: carpeta.clone(),
-    })
+    let cancion = Cancion::nueva(instrumento, audio::a_mono(&pista), resumen);
+    let mut sesion = carpeta.sesion(instrumento);
+    if let Some(sesion) = &mut sesion
+        && sesion.analisis.saldria_mejor()
+        && sesion.sin_corregir()
+    {
+        oir_de_nuevo(&cancion, sesion);
+        // si no se puede guardar, se oye otra vez la próxima
+        let _ = carpeta.guardar_sesion(sesion);
+    }
+    Some(Abierta { titulo, cancion, sesion, improvisacion: carpeta.improvisacion(), audios, carpeta: carpeta.clone() })
 }
 
 fn separar_y_escuchar(
@@ -377,15 +384,31 @@ fn cambiar(estado: State<Estado>, cambio: Cambio) -> Respuesta<VistaTab> {
 /// Con una afinación más grave que la que se dedujo, aparecen notas que antes no podían ser de la guitarra. Se oye el
 /// tramo de nuevo, salvo que ya lo hayas corregido a mano.
 fn oir_mas_abajo(cancion: &Cancion, sesion: &mut Sesion) {
-    let Sesion { analisis, cambios } = sesion;
-    let solo_afinar = cambios.iter().all(|c| matches!(c, Cambio::Afinar { .. }));
-    let nueva = corregir(analisis, cambios).afinacion;
-    if solo_afinar && cancion.instrumento() == Instrumento::Guitarra && nueva.cuerdas[0] < analisis.afinacion.cuerdas[0]
-    {
-        // conserva la deducida, para que deshacer vuelva a ella
-        let deducida = analisis.afinacion.clone();
-        *analisis = Analisis { afinacion: deducida, ..cancion.transcribir(analisis.tramo, Some(&nueva)) };
+    let nueva = corregir(&sesion.analisis, &sesion.cambios).afinacion;
+    let mas_abajo = nueva.cuerdas[0] < sesion.analisis.afinacion.cuerdas[0];
+    if mas_abajo && cancion.instrumento() == Instrumento::Guitarra && sesion.sin_corregir() {
+        oir_de_nuevo(cancion, sesion);
     }
+}
+
+/// Saca otra vez el mismo tramo, en la afinación que está puesta.
+fn oir_de_nuevo(cancion: &Cancion, sesion: &mut Sesion) {
+    let Sesion { analisis, cambios } = sesion;
+    let puesta = corregir(analisis, cambios).afinacion;
+    // conserva la deducida, para que deshacer vuelva a ella
+    let deducida = analisis.afinacion.clone();
+    *analisis = Analisis { afinacion: deducida, ..cancion.transcribir(analisis.tramo, Some(&puesta)) };
+}
+
+/// La deja como está, aunque ahora se oiga mejor, y no lo vuelve a ofrecer.
+#[tauri::command]
+fn conservar(estado: State<Estado>) -> Respuesta<VistaTab> {
+    con_la_abierta(&estado, |a| {
+        if let Some(sesion) = &mut a.sesion {
+            sesion.analisis.oido = nucleo::OIDO;
+        }
+        guardar(a)
+    })
 }
 
 #[tauri::command]
@@ -459,6 +482,7 @@ fn ver_improvisacion(
             cents: resumen.cents,
             octavas: 0,
             cambios: improvisacion.ajustes(),
+            saldria_mejor: false,
         },
     })
 }
@@ -626,6 +650,7 @@ fn main() {
             cancelar,
             transcribir,
             cambiar,
+            conservar,
             deshacer,
             tocar_tab,
             improvisar,

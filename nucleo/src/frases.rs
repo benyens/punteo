@@ -11,7 +11,7 @@ use crate::mastil::Posicion;
 use crate::motivos::{Golpe, Motivo};
 use crate::nota::Nota;
 use crate::ritmo::Pulso;
-use crate::{Analisis, Instrumento, Tramo};
+use crate::{Analisis, Instrumento, OIDO, Tramo};
 
 /// Lo que hay que saber para inventar una frase. Todo en segundos de la canción.
 pub struct Pedido<'a> {
@@ -43,6 +43,7 @@ pub fn inventar(pedido: &Pedido) -> Analisis {
         .collect();
     adornar(pedido, &golpes, &lugares, &mut notas, &mut azar);
     Analisis {
+        oido: OIDO,
         tramo,
         instrumento: Instrumento::Guitarra,
         notas,

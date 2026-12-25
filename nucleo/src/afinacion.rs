@@ -3,14 +3,14 @@
 //! Los cents de la grabación se miden directo. En qué nota está cada cuerda no se puede medir: se
 //! deduce de la nota más grave que se repite, de lo cómodos que quedan los acordes y del bajo.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::modelos::{self, Activaciones, CUADROS_POR_SEGUNDO, PRIMERA_NOTA};
+use crate::modelos::{self, PRIMERA_NOTA};
 use crate::nota::{Nota, nombre, nombre_con_octava};
-use crate::senal::{mediana, percentil, remuestrear};
+use crate::senal::{percentil, remuestrear};
 
 /// Bajo este La hay que preguntarse si lo que suena es la guitarra.
 const GRAVE: i32 = 45;
@@ -203,8 +203,8 @@ impl Bajo {
 }
 
 /// Deduce la afinación de todo lo que suena en la pista de guitarra.
-pub fn deducir(oidas: &[Nota], activaciones: &Activaciones, bajo: &Bajo) -> Afinacion {
-    let graves = graves_de_la_guitarra(oidas, activaciones);
+pub fn deducir(oidas: &[Nota], bajo: &Bajo) -> Afinacion {
+    let graves = graves_de_la_guitarra(oidas);
     let es_de_la_guitarra = |n: &Nota| n.midi >= GRAVE || (graves.contains(&n.midi) && !bajo.toca_lo_mismo(n));
     let notas: Vec<&Nota> =
         oidas.iter().filter(|n| es_de_la_guitarra(n) && n.fuerza >= 0.35 && n.dur() >= 0.06).collect();
@@ -285,33 +285,16 @@ pub fn deducir(oidas: &[Nota], activaciones: &Activaciones, bajo: &Bajo) -> Afin
 
 /// Las alturas graves que son de la guitarra. Se juzga la altura completa, con todas las veces que
 /// suena, porque una sola de más o de menos cambia la respuesta.
-///
-/// Lo que se cuela es el zumbido que hace una quinta con distorsión, una octava bajo su raíz: ataca con
-/// menos claridad, la red duda más de él, y su octava suena tanto o más. Los límites salen de mirar unas
-/// 90 alturas graves de guitarras reales y sintéticas, verdaderas y falsas.
-fn graves_de_la_guitarra(oidas: &[Nota], activaciones: &Activaciones) -> Vec<i32> {
-    let presentes: BTreeSet<i32> = oidas.iter().map(|n| n.midi).filter(|m| *m < GRAVE).collect();
-    let la_mas_tocada = presentes.iter().map(|m| oidas.iter().filter(|n| n.midi == *m).count()).max().unwrap_or(0);
-    presentes
+fn graves_de_la_guitarra(oidas: &[Nota]) -> Vec<i32> {
+    let mut veces: BTreeMap<i32, usize> = BTreeMap::new();
+    for n in oidas.iter().filter(|n| n.midi < GRAVE) {
+        *veces.entry(n.midi).or_default() += 1;
+    }
+    let la_mas_tocada = veces.values().copied().max().unwrap_or(0);
+    veces
         .into_iter()
-        .filter(|&midi| {
-            let tecla = (midi - PRIMERA_NOTA) as usize;
-            let fin = activaciones.nota.len();
-            let (mut ataques, mut fuerzas, mut octavas) = (Vec::new(), Vec::new(), Vec::new());
-            for n in oidas.iter().filter(|n| n.midi == midi) {
-                let (a, b) = ((n.ini * CUADROS_POR_SEGUNDO) as usize, (n.fin * CUADROS_POR_SEGUNDO) as usize + 1);
-                let cerca = &activaciones.ataque[a.saturating_sub(3).min(fin)..(a + 4).min(fin)];
-                let suena = &activaciones.nota[a.min(fin)..b.min(fin)];
-                let suma = |k: usize| suena.iter().map(|c| c[k] as f64).sum::<f64>();
-                ataques.push(cerca.iter().fold(0f32, |m, c| m.max(c[tecla])) as f64);
-                fuerzas.push(n.fuerza);
-                octavas.push(suma(tecla + 12) / (suma(tecla) + 1e-6));
-            }
-            (midi >= MUY_GRAVE || 3 * ataques.len() >= la_mas_tocada)
-                && percentil(&ataques, 80.0) >= 0.62
-                && mediana(&fuerzas) >= 0.38
-                && mediana(&octavas) < 1.25
-        })
+        .filter(|(midi, n)| *n > 1 && (*midi >= MUY_GRAVE || 5 * n >= la_mas_tocada))
+        .map(|(m, _)| m)
         .collect()
 }
 

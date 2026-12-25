@@ -7,7 +7,7 @@ use crate::armonia::{Acorde, Clase, Escala, Modo};
 use crate::mastil::Posicion;
 use crate::nota::Nota;
 use crate::ritmo::Pulso;
-use crate::{Analisis, Instrumento, Tramo};
+use crate::{Analisis, Instrumento, OIDO, Tramo};
 
 /// A este tempo están escritos todos los ejercicios: la velocidad se cambia al reproducir.
 const BPM: f64 = 100.0;
@@ -160,6 +160,7 @@ impl Estudio {
         Leccion {
             acordes: acordes.collect(),
             analisis: Analisis {
+                oido: OIDO,
                 tramo: Tramo { desde: 0.0, hasta: segundo(beats as f64) },
                 instrumento: Instrumento::Guitarra,
                 notas,

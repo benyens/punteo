@@ -41,11 +41,13 @@ De cada canción se guarda tu archivo y, en FLAC, los instrumentos que suenan: e
    - Desde que escribes a mano, las demás se quedan donde están. Si pones una encima de otra, la reemplaza.
 5. **Exportar** escribe Guitar Pro (`.gp5`), MIDI o texto.
 
+Cuando una versión nueva oye mejor, las tabs de guitarra que ya tenías se sacan de nuevo al abrir la canción. Si corregiste alguna, te pregunta antes, porque esas correcciones se pierden.
+
 ### Afinaciones
 
 La lista trae las más usadas, de 6 a 8 cuerdas. Con **Escribir otra…** pones la tuya, de la cuerda más grave a la más aguda: `DADGBE`, `E A E A D F#` o, con octavas, `E1 A1 E2`. Queda en la lista para otras canciones.
 
-Si es más grave que la que se dedujo, el solo se escucha de nuevo para encontrar las notas que antes no podían ser de la guitarra, salvo que ya lo hayas corregido a mano. Lo más grave que se alcanza a oír es F#1. Guitar Pro llega hasta 7 cuerdas; con 8, exporta en MIDI o en texto.
+Si es más grave que la que se dedujo, el solo se escucha de nuevo para encontrar las notas que antes no podían ser de la guitarra, salvo que ya lo hayas corregido a mano. Lo más grave que se alcanza a oír es E1. Guitar Pro llega hasta 7 cuerdas; con 8, exporta en MIDI o en texto.
 
 ### Solos de otros instrumentos
 
@@ -108,6 +110,7 @@ nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes,
             exportar(tab, formato)
             Oyente::esperar(notas), oir(bloque)      ¿sonó lo que tenía que sonar?
 app         ventana, archivos y audio                Tauri; la interfaz está en app/ui
+entrenar    la red que oye varias cuerdas        Python; solo hace falta para cambiarla
 referencia  la primera versión, en Python            se borra cuando el port esté probado con discos reales
 ```
 
@@ -115,31 +118,37 @@ El núcleo no toca disco, red ni ventana, así que se prueba entero sin abrir la
 
 ## Qué tan bien oye
 
-Medido contra guitarristas reales, con cada nota anotada; cuenta como acierto la altura correcta con el ataque a menos de 50 ms. Las dos primeras filas son de guitarristas que no se usaron para ajustar la detección; las dos últimas sí se miraron, y en el riff se descuenta que su anotación viene corrida 40 ms.
+Medido contra guitarristas reales, con cada nota anotada; cuenta como acierto la altura correcta con el ataque a menos de 50 ms. Entre paréntesis, lo que daba la versión 0.3.8.
 
 | Caso | De lo que escribe, está bien | De lo que suena, lo encuentra |
 |---|---|---|
-| Solos, guitarra acústica (18 piezas, 3 guitarristas) | 90% | 87% |
-| Acompañamiento con acordes (15 piezas, los mismos) | 78% | 69% |
-| Solo eléctrico con amplificador y bends de un tono | 92% | 97% |
-| Riff con acordes, eléctrica con amplificador | 71% | 54% |
+| Solos, guitarra acústica (30 piezas) | 91% (92%) | 95% (91%) |
+| Los mismos, con distorsión simulada | 87% (82%) | 95% (90%) |
+| Acompañamiento con acordes (30 piezas) | 90% (80%) | 91% (73%) |
+| Los mismos, con distorsión simulada | 79% (69%) | 85% (40%) |
+| 10 acompañamientos bajados al rango de una de 7 cuerdas, con esa afinación elegida | 86% (76%) | 89% (59%) |
+| Los mismos, con distorsión simulada | 70% (61%) | 82% (36%) |
+| Solo eléctrico con amplificador y bends de un tono | 92% (92%) | 97% (97%) |
+| Riff con acordes, eléctrica con amplificador | 82% (71%) | 72% (54%) |
 
-Son guitarras solas. En un disco hay que sumarle lo que ensucie la separación: en una canción sintética completa, separada, da 91% y 96%.
+Las seis primeras filas son de un guitarrista que no se usó para entrenar ni para elegir umbrales, aunque toca las mismas progresiones que los demás. Las dos últimas sí se miraron, y en el riff se descuenta que su anotación viene corrida 50 ms. Son guitarras solas: en un disco hay que sumarle lo que ensucie la separación.
+
+En los ataques de tres notas de esos acompañamientos, salen las tres y ninguna de más el 76% de las veces, y el 59% con distorsión; antes, el 35% y el 5%.
 
 Los solos de viento se midieron en discos de verdad, de 1938 a 1999, ya separados: 12 solos de saxo, trompeta, trombón y clarinete, con el ataque a menos de 80 ms. De lo que escribe, el 93% está bien, y encuentra el 91% de lo que suena. Esos 12 se usaron para ajustar los pesos; ajustando con siete y probando con los otros cinco, el promedio de ambos números da 89%. De piano hay un solo caso medido (93% y 85%) y de vibráfono otro (75% y 59%). La voz no está medida.
 
-La afinación salió bien en esas 33 piezas, pero todas están en estándar. Bajando las grabaciones medio tono a propósito, la reconoce en 6 de las 11 donde la sexta suena al aire. Si no alcanza a oírla supone estándar y lo dice: "Por confirmar".
+La afinación salió bien en esas 30 piezas, pero todas están en estándar. Bajando a propósito 22 acompañamientos donde la sexta suena al aire, la reconoce en 7 si bajan medio tono y en 7 si bajan dos y medio; en 36 riffs de rock sintéticos, de 6 a 8 cuerdas, acierta siempre la cuerda más grave. Con la misma cuerda grave suele confundir una de 7 cuerdas con una de 6 en Drop B. Si no alcanza a oír la más grave supone la más común y lo dice: "Por confirmar".
 
 La cuerda exacta calza con la del guitarrista en 6 de cada 10 notas de un solo; el resto suele ser otra posición donde también se puede tocar. Para eso están las correcciones.
 
 Los acordes se midieron en 180 acompañamientos reales, dejando fuera del ajuste las canciones y los guitarristas con que se prueba: raíz y tercera salen bien entre el 65% y el 78% del tiempo. Con rock y cantautores anda bastante mejor que con funk y jazz. La tonalidad sale bien en 8 de cada 10. En una canción con banda no está medido.
 
-Lo más flojo: distinguir hammer-on y pull-off de una nota con púa, y los acordes con mucha distorsión.
+Lo más flojo: distinguir hammer-on y pull-off de una nota con púa, los acordes de cuatro o más notas con mucha distorsión, y las cuerdas que suenan solas al mover la mano con mucha ganancia, que a veces escribe como notas.
 
 En vivo, con otros tres guitarristas que no se usaron para ajustar, acepta el 92% de las notas que duran más de un cuarto de segundo y el 94% de los acordes, sin contar que al tocar uno puede repetirla. Demora unos 40 ms en una nota sola y 90 en un acorde, más lo que agregue la interfaz. Una nota equivocada por un semitono se le pasa entre el 2% y el 5% de las veces; un acorde distinto que comparte notas, el 18%. Con distorsión le cuesta notar una nota repetida.
 
-Las grabaciones son de [GuitarSet](https://zenodo.org/records/3371780) y [GOAT](https://github.com/JackJamesLoth/GOAT-Dataset), y las notas de los solos de jazz, de la [Weimar Jazz Database](https://jazzomat.hfm-weimar.de). Se usaron para medir y ajustar; no vienen en el repo ni en la app.
+Las grabaciones son de [GuitarSet](https://zenodo.org/records/3371780) y [GOAT](https://github.com/JackJamesLoth/GOAT-Dataset), y las notas de los solos de jazz, de la [Weimar Jazz Database](https://jazzomat.hfm-weimar.de). Se usaron para medir, ajustar y entrenar; no vienen en el repo ni en la app.
 
 ## Créditos
 
-Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. Dentro de la app van Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).
+Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. La red que oye varias cuerdas es propia (`entrenar/`) y aprendió de [GuitarSet](https://zenodo.org/records/3371780) (Xi, Bittner, Pauwels, Ye y Bello, 2018, CC BY 4.0) y de guitarras sintéticas. Dentro de la app van también Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).
