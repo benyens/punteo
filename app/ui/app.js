@@ -1,8 +1,9 @@
 import { Reproductor } from "./audio.js";
 import {
-  acordeEn, alturaDeCuerda, dibujarAvance, dibujarCancion, dibujarCuerdas, dibujarMastil, dibujarMelodia, dibujarTab,
+  acordeEn, alturaDeCuerda, conOctava, dibujarAvance, dibujarCancion, dibujarCuerdas, dibujarMastil, dibujarMelodia, dibujarTab,
   enSuAsa, leerColores, lugarEn, nombreDeNota, notaEn, puntoEn, reloj,
 } from "./dibujo.js";
+import { Parlante, notaSimple } from "./parlante.js";
 import { Practica } from "./practica.js";
 
 const { invoke, convertFileSrc } = window.__TAURI__.core;
@@ -11,8 +12,9 @@ const $ = (id) => document.getElementById(id);
 
 const reproductor = new Reproductor();
 const practica = new Practica(invoke, listen);
+const parlante = new Parlante(invoke);
 let cancion = null; // lo que devuelve `abrir`
-let modo = "solo"; // o "improvisar"
+let modo = "solo"; // o "improvisar", o "escalas", que no necesita canción
 let solo = null; // la tab del solo, con los cambios aplicados
 let tab = null; // la tab a la vista: la del solo, o la de la canción entera con la frase que se improvisa
 let elegida = null; // id de la nota que se está corrigiendo
@@ -51,6 +53,21 @@ function avisar(texto) {
   $("aviso").textContent = texto;
   $("aviso").hidden = false;
   quitarAviso = setTimeout(() => ($("aviso").hidden = true), 5000);
+}
+
+/** Lo que se recuerda de una vez para otra en este computador. Sin memoria del navegador, se parte de nuevo. */
+function guardado(que, siNo) {
+  try {
+    return JSON.parse(localStorage.getItem(que)) ?? siNo;
+  } catch {
+    return siNo;
+  }
+}
+
+function recordar(que, valor) {
+  try {
+    localStorage.setItem(que, JSON.stringify(valor));
+  } catch {} // no queda para la próxima, pero sirve ahora
 }
 
 /** Pone el texto solo si cambió, para no hacer trabajar a la ventana en cada cuadro. */
@@ -250,7 +267,9 @@ function alActualizar({ payload: porcentaje }) {
 
 function ponerModo(nuevo) {
   practica.terminar();
+  const conEscalas = [modo, nuevo].includes("escalas") && modo !== nuevo;
   modo = nuevo;
+  if (conEscalas) cambiarDeTempo();
   soltar();
   porSacar = null;
   $("trabajo").dataset.modo = modo;
@@ -272,7 +291,7 @@ function recibirTab(nueva, otroTramo) {
   // lo de otro instrumento sale en afinación estándar
   const deLaCancion = cancion.instrumento === "guitarra" || modo === "improvisar" ? cancion.resumen.afinacion : { clave: "estandar" };
   const { afinacion, cents } = tab ?? { afinacion: deLaCancion, cents: cancion.resumen.cents };
-  $("afinacion").value = afinacion.clave;
+  mostrarAfinacion(afinacion);
   $("afinacion").disabled = !tab;
   $("exportar").disabled = !tab?.notas.length;
   if (practica.activa) partirPractica(); // con las notas o la afinación nuevas
@@ -320,6 +339,7 @@ const cambiar = (cambio) => (modo === "solo" ? pedirTab("cambiar", { cambio }) :
 const deshacer = () => (modo === "solo" ? pedirTab("deshacer") : improvisar({ tipo: "deshacer" }));
 
 function afinar(clave) {
+  if (modo === "escalas") return estudiar({ afinacion: clave });
   return modo === "solo" ? cambiar({ tipo: "afinar", clave }) : improvisar({ tipo: "afinar", clave });
 }
 
@@ -336,7 +356,7 @@ async function sacar(tramo) {
 }
 
 function mostrarAyuda() {
-  if (modo === "improvisar") {
+  if (modo !== "solo") {
     $("cancion").title = "Toca para ir a esa parte, arrastra para repetir un pedazo";
     $("ayuda-cancion").hidden = $("opciones").hidden = true;
     return;
@@ -374,7 +394,11 @@ function mostrarAyuda() {
 // ---------------------------------------------------------------- improvisar
 
 const CLASES = { mayor: "mayor", menor: "menor", quinta: "5", dominante: "7", menor7: "m7", mayor7: "maj7", semidisminuido: "m7b5" };
-const MODOS = { menor: "menor", mayor: "mayor", blues: "blues", dorico: "dórica", mixolidio: "mixolidia", frigio: "frigia", lidio: "lidia" };
+const MODOS = {
+  pentatonicamenor: "pentatónica menor", pentatonicamayor: "pentatónica mayor", blues: "blues", menor: "menor", mayor: "mayor",
+  dorico: "dórica", mixolidio: "mixolidia", frigio: "frigia", lidio: "lidia", locrio: "locria",
+  menorarmonica: "menor armónica", menormelodica: "menor melódica", frigiodominante: "frigia dominante",
+};
 const doceNotas = () =>
   ["C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"].map((nombre, i) => new Option(nombre, i));
 const opciones = (nombres) => Object.entries(nombres).map(([valor, nombre]) => new Option(nombre, valor));
@@ -417,11 +441,16 @@ function mostrarCaja() {
   $("trastes").textContent = `Trastes ${desde} a ${hasta}`;
   $("bajar").disabled = posicion === 0;
   $("trepar").disabled = posicion === tab.posiciones.length - 1;
+  if (modo === "escalas") return;
   $("tonica").value = tab.escala.tonica;
   $("modo-escala").value = tab.escala.modo;
 }
 
 function moverPosicion(pasos) {
+  if (modo === "escalas") {
+    const otra = tab.posiciones[posicion + pasos];
+    return otra && estudiar({ desde: otra.desde });
+  }
   posicion = Math.max(0, Math.min(tab.posiciones.length - 1, posicion + pasos));
   mostrarCaja();
 }
@@ -458,6 +487,147 @@ function aCompases({ desde, hasta }) {
   return { desde: orillas[primera], hasta: orillas[Math.max(primera + 1, cercana(hasta))] };
 }
 
+// ---------------------------------------------------------------- escalas
+
+/** Qué tiene de particular cada una, para saber cuándo usarla. */
+const SOBRE = {
+  "escala:pentatonicamenor": "Cinco notas que casi no chocan con nada: la base del rock y del blues.",
+  "escala:blues": "La pentatónica menor con la b5, que se toca de pasada.",
+  "escala:pentatonicamayor": "La mayor sin las dos notas que chocan. Suena a country y a soul.",
+  "escala:menor": "Oscura. De aquí sale casi todo el rock y el metal.",
+  "escala:mayor": "La de do, re, mi. Las demás se entienden comparándolas con esta.",
+  "escala:dorico": "Menor con la 6 mayor, así que suena menos triste. Mucho funk y jazz.",
+  "escala:mixolidio": "Mayor con la b7. Calza con los acordes de séptima.",
+  "escala:frigio": "Menor con la b2, pegada a la raíz. Suena a metal y a flamenco.",
+  "escala:lidio": "Mayor con la #4. Suena flotante, a música de película.",
+  "escala:locrio": "Con b2 y b5 nunca descansa. Calza con el acorde m7b5.",
+  "escala:menorarmonica": "Menor con la 7 mayor, que empuja de vuelta a la raíz. Metal neoclásico.",
+  "escala:menormelodica": "Menor con la 6 y la 7 mayores. Muy de jazz.",
+  "escala:frigiodominante": "La b2 junto a una tercera mayor. Suena a flamenco y a música árabe.",
+};
+const ARPEGIOS = { mayor: "mayor", menor: "menor", dominante: "7", menor7: "m7", mayor7: "maj7", semidisminuido: "m7b5" };
+const DIBUJOS = { subir: "Subir y bajar", terceras: "En terceras", tres: "De a tres", cuatro: "De a cuatro", memoria: "De memoria" };
+const conPrefijo = (prefijo, nombres) => opciones(Object.fromEntries(Object.entries(nombres).map(([cual, nombre]) => [`${prefijo}:${cual}`, nombre])));
+for (const [titulo, contenido] of [["Escalas", conPrefijo("escala", MODOS)], ["Arpegios", conPrefijo("arpegio", ARPEGIOS)]]) {
+  const grupo = document.createElement("optgroup");
+  grupo.label = titulo;
+  grupo.append(...contenido);
+  $("material").append(grupo);
+}
+$("dibujo").append(...opciones(DIBUJOS));
+
+/** Lo que se está estudiando. `desde` es el traste donde parte la posición, para que al cambiar de escala la mano no salte. */
+const estudio = {
+  tonica: 9, material: "escala:pentatonicamenor", dibujo: "subir", desde: 4, afinacion: "estandar", ver: "nombre", tempo: 80,
+  ...guardado("estudio", {}),
+  semilla: Math.floor(Math.random() * 1e6),
+};
+const deMemoria = () => modo === "escalas" && estudio.dibujo === "memoria";
+
+async function verEscalas() {
+  const vista = await intentar(pedirEjercicio);
+  if (!vista) return;
+  cancion = { instrumento: "guitarra", resumen: { partes: [{ instrumento: "guitarra", posibles_solos: [], contorno: [] }] } };
+  ponerModo("escalas");
+  mostrar("trabajo");
+  recibirEjercicio(vista);
+}
+
+function pedirEjercicio() {
+  const [tipo, cual] = estudio.material.split(":");
+  const { tonica, dibujo, desde, afinacion, semilla } = estudio;
+  return invoke("estudiar", { pedido: { tonica, material: { [tipo]: cual }, dibujo, desde, afinacion, semilla } });
+}
+
+async function estudiar(cambios) {
+  Object.assign(estudio, cambios);
+  recordar("estudio", estudio);
+  const vista = await intentar(pedirEjercicio);
+  if (vista && modo === "escalas") recibirEjercicio(vista);
+}
+
+function recibirEjercicio(vista) {
+  const seguia = reproductor.sonando;
+  if (deMemoria()) for (const nota of vista.notas) nota.dice = vista.grados[nota.midi % 12].grado;
+  recibirTab(vista, true);
+  posicion = vista.posicion;
+  mostrarCaja();
+  $("tonica").value = estudio.tonica;
+  $("material").value = estudio.material;
+  $("dibujo").value = estudio.dibujo;
+  for (const boton of $("ver").children) boton.setAttribute("aria-pressed", boton.dataset.ver === estudio.ver);
+  const [tipo, cual] = estudio.material.split(":");
+  const raiz = vista.grados[estudio.tonica].nombre;
+  cancion.titulo = tipo === "escala" ? `${raiz} ${MODOS[cual]}` : `Arpegio de ${raiz}${{ mayor: "", menor: "m" }[cual] ?? ARPEGIOS[cual]}`;
+  $("titulo").textContent = $("titulo").title = cancion.titulo;
+  ponerBucle({ desde: 0, hasta: reproductor.dur });
+  escuchar(pista === "fondo" ? "fondo" : "completo");
+  if (seguia) intentar(() => reproductor.tocar());
+}
+
+/** Qué notas trae, desde la raíz, y qué tiene de particular. */
+function presentar() {
+  const notas = tab.grados.map((_, i) => tab.grados[(estudio.tonica + i) % 12]).filter(Boolean);
+  const cuales = notas.map((nota) => nota[estudio.ver]).join(" ");
+  if (deMemoria()) return "Busca cada grado en la cuerda que pide la tab. El mástil la muestra recién cuando suena.";
+  return `${cuales}. ${SOBRE[estudio.material] ?? "Las notas del acorde, para caer bien cuando suena."}`;
+}
+
+const otrasNotas = () => estudiar({ semilla: estudio.semilla + 1 });
+
+function verEnElMastil(que) {
+  estudio.ver = que;
+  recordar("estudio", estudio);
+  for (const boton of $("ver").children) boton.setAttribute("aria-pressed", boton.dataset.ver === que);
+  mostrarEditor();
+}
+
+// ---------------------------------------------------------------- afinación a mano
+
+const A_MANO = "a-mano";
+let octavas = 0;
+let entendida = null; // la que se lleva escrita, si se entiende
+
+function mostrarAfinacion({ clave, nombre }) {
+  const selector = $("afinacion");
+  if (![...selector.options].some((o) => o.value === clave)) selector.lastElementChild.before(new Option(nombre, clave));
+  selector.value = clave;
+}
+
+function escribirAfinacion() {
+  $("afinacion").value = tab.afinacion.clave;
+  octavas = 0;
+  $("escritas").value = "";
+  entender();
+  // al cerrarse, la lista se queda con el foco: hay que esperarla
+  setTimeout(() => {
+    $("escribir").showPopover();
+    ubicar($("escribir"), $("afinacion"));
+    $("escritas").focus();
+  });
+}
+
+async function entender() {
+  const texto = $("escritas").value;
+  const leida = texto.trim() ? await invoke("leer_afinacion", { texto, octavas }).catch((error) => error) : "";
+  if (texto !== $("escritas").value) return; // ya hay otra escrita
+  entendida = leida.clave ? leida : null;
+  for (const id of ["usar", "mas-grave", "mas-aguda"]) $(id).disabled = !entendida;
+  const cuerdas = entendida && document.createElement("strong");
+  if (cuerdas) cuerdas.textContent = entendida.cuerdas.map(conOctava).join("  ");
+  $("entendidas").replaceChildren(...(cuerdas ? [cuerdas, ". En la estándar, la sexta es E2."] : [leida || "Por ejemplo D A D G B E, o con octavas, D2 A2 D3."]));
+}
+
+function usarAfinacion() {
+  if (!entendida) return;
+  const { clave, nombre } = entendida;
+  $("escribir").hidePopover();
+  const mias = guardado("afinaciones", []).filter((a) => a.clave !== clave);
+  if (clave.startsWith(A_MANO)) recordar("afinaciones", [...mias, { clave, nombre }]);
+  mostrarAfinacion(entendida);
+  afinar(clave);
+}
+
 // ---------------------------------------------------------------- corregir
 
 const TRASTES = 24;
@@ -476,17 +646,20 @@ function enOtraOctava() {
 function mostrarEditor() {
   const nota = notaElegida();
   const frase = tab?.frase;
-  const repite = tab && !nota && !vacio && acorde === null && reproductor.bucle;
+  // en las escalas se repite siempre, así que solo se avisa si es un pedazo
+  const entero = modo === "escalas" && reproductor.bucle?.hasta - reproductor.bucle?.desde > reproductor.dur - 0.1;
+  const repite = tab && !nota && !vacio && acorde === null && !entero && reproductor.bucle;
   $("oido").hidden = !practica.activa;
   $("practicar").hidden = !tab?.notas.length || Boolean(nota) || acorde !== null;
   $("practicar").setAttribute("aria-pressed", practica.activa);
   $("idear").hidden = practica.activa;
   $("lugar").hidden = !nota || practica.activa;
   if (practica.activa) {
-    for (const id of ["deshacer", "borrar", "quitar", "acorde", "no-repetir"]) $(id).hidden = true;
+    for (const id of ["deshacer", "borrar", "quitar", "acorde", "no-repetir", "otras"]) $(id).hidden = true;
     escribir($("nota"), quePide());
     return;
   }
+  $("otras").hidden = !deMemoria();
   $("deshacer").hidden = !tab?.cambios;
   $("borrar").hidden = !nota;
   $("no-repetir").hidden = !repite;
@@ -503,7 +676,8 @@ function mostrarEditor() {
     if (vacio) $("nota").textContent = `Nota nueva en la ${ORDINAL(vacio.cuerda)} cuerda. Escribe el traste, o tócalo en el mástil.`;
     else if (acorde === null) {
       $("nota").textContent =
-        repite && !frase ? `Repitiendo de ${reloj(tab.tramo.desde + repite.desde)} a ${reloj(tab.tramo.desde + repite.hasta)}.`
+        modo === "escalas" ? tab ? presentar() : ""
+        : repite && !frase ? `Repitiendo de ${reloj(tab.tramo.desde + repite.desde)} a ${reloj(tab.tramo.desde + repite.hasta)}.`
         : modo === "solo" ? `${enOtraOctava()}Toca una nota para corregirla, o una cuerda para agregar otra.${tab?.octavas ? "" : " Con puntos debajo, las menos seguras."}`
         : frase ? "Toca una nota, un acorde o una cuerda para corregir la frase."
         : "Improvisa con las notas del mástil, o pide una frase para partir. Si un acorde no es, tócalo.";
@@ -538,10 +712,16 @@ function soltar() {
 
 function elegir(nota) {
   soltar();
-  if (nota) reproductor.pausar(); // el mástil pasa a mostrar dónde se puede tocar
+  if (nota) {
+    reproductor.pausar(); // el mástil pasa a mostrar dónde se puede tocar
+    oir(nota);
+  }
   elegida = nota?.id ?? null;
   mostrarEditor();
 }
+
+/** Hace sonar una nota sola, afinada con la grabación. Si no se puede, no es para interrumpir. */
+const oir = (nota) => parlante.tocar(nota, tab.cents).catch(() => {});
 
 /** La nota anterior o la siguiente a la elegida. */
 function elegirVecina(pasos) {
@@ -632,12 +812,14 @@ async function agregar(cuerda, traste) {
 }
 
 /** Un traste para la nota elegida, o para la que se está poniendo. */
-function pisar(cuerda, traste) {
+async function pisar(cuerda, traste) {
   clearTimeout(alEscribir);
   escrito = "";
   if (vacio) return agregar(cuerda, traste);
   const nota = notaElegida();
-  if (nota && (nota.cuerda !== cuerda || nota.traste !== traste)) cambiar({ tipo: "pisar", nota: nota.id, cuerda, traste });
+  if (!nota || (nota.cuerda === cuerda && nota.traste === traste)) return;
+  await cambiar({ tipo: "pisar", nota: nota.id, cuerda, traste });
+  if (notaElegida()?.id === nota.id) oir(notaElegida());
 }
 
 let alEscribir;
@@ -669,7 +851,7 @@ function borrarElegida() {
 async function exportar() {
   const ruta = await window.__TAURI__.dialog.save({
     title: "Exportar la tab",
-    defaultPath: `${cancion.titulo}${modo === "solo" ? "" : ", frase"}.gp5`,
+    defaultPath: `${cancion.titulo}${modo === "improvisar" ? ", frase" : ""}.gp5`,
     filters: [
       { name: "Guitar Pro", extensions: ["gp5"] },
       { name: "MIDI", extensions: ["mid"] },
@@ -694,9 +876,11 @@ let rehacer; // espera a que se termine de arrastrar lo que se repite
 function quePide() {
   if (sinOir && performance.now() - sinOir > 6000) return "Todavía no llega sonido. Revisa el cable, la ganancia y la entrada elegida.";
   const { notas } = practica.paso;
-  const [{ cuerda, traste, bend }] = notas;
+  const [{ cuerda, traste, bend, dice }] = notas;
   const estira = { 0.5: "un cuarto de tono", 1: "medio tono", 2: "un tono", 3: "un tono y medio", 4: "dos tonos" }[bend];
-  const pide = notas.length > 1
+  const pide = dice
+    ? `Toca la ${dice === "1" ? "raíz" : dice} en la ${ORDINAL(cuerda)} cuerda.`
+    : notas.length > 1
     ? `Toca juntas ${notas.map((n) => `${ORDINAL(n.cuerda)} en ${n.traste}`).join(", ")}.`
     : `Toca la ${ORDINAL(cuerda)} cuerda, ${traste === 0 ? "al aire" : `traste ${traste}`}${estira ? `, y estírala ${estira}` : ""}.`;
   return practica.otra === null ? pide : `Sonó ${nombreDeNota(practica.otra)}. ${pide}`;
@@ -800,13 +984,14 @@ function repetir() {
 /** Lo que se puede escuchar, y cómo se llama cada cosa. */
 function pistas() {
   const { baja, sin, sola } = INSTRUMENTOS[cancion.instrumento];
+  if (modo === "escalas") return { completo: "Con el ejercicio", fondo: "Solo los acordes" };
   return modo === "solo"
     ? { cancion: "Normal", baja, sin, sola, tab: "Tab" }
     : { cancion: "Canción", sin: `Sin ${deQuien()}`, frase: "Con la frase" };
 }
 
 const hay = (cual) => (cual === "frase" ? Boolean(tab.frase) : cual !== "tab" || tab?.notas.length > 0);
-const archivoDe = (cual) => (cual === "frase" ? tab.frase.audio : cual === "tab" ? invoke("tocar_tab") : cancion[cual]);
+const archivoDe = (cual) => (modo === "escalas" ? tab[cual] : cual === "frase" ? tab.frase.audio : cual === "tab" ? invoke("tocar_tab") : cancion[cual]);
 let pedidas = 0;
 
 async function escuchar(cual) {
@@ -850,11 +1035,24 @@ function mostrarPistas() {
   );
 }
 
-function ponerVelocidad(porciento) {
-  const valor = Math.max(25, Math.min(110, porciento));
+/** En una canción, el porcentaje de la original. Los ejercicios están escritos a 100 bpm, así que ahí es el tempo. */
+function ponerVelocidad(pedida) {
+  const { min, max } = $("velocidad");
+  const valor = Math.max(min, Math.min(max, pedida));
   $("velocidad").value = valor;
-  $("porciento").textContent = `${valor}%`;
+  $("porciento").textContent = modo === "escalas" ? `${valor} bpm` : `${valor}%`;
   reproductor.velocidad(valor);
+  if (modo === "escalas") recordar("estudio", Object.assign(estudio, { tempo: valor }));
+}
+
+/** Al entrar a las escalas, o al salir de ellas. */
+function cambiarDeTempo() {
+  const enEscalas = modo === "escalas";
+  Object.assign($("velocidad"), enEscalas ? { min: 40, max: 200 } : { min: 25, max: 110 });
+  ponerVelocidad(enEscalas ? estudio.tempo : 100);
+  $("subir").title = enEscalas ? "Cada vez que se repite, sube 5 bpm" : "Cada vez que se repite, sube la velocidad 5% hasta llegar a 100%";
+  metronomo = enEscalas;
+  $("metronomo").setAttribute("aria-pressed", metronomo);
 }
 
 const presionado = (id) => $(id).getAttribute("aria-pressed") === "true";
@@ -877,7 +1075,7 @@ reproductor.alCambiar = () => {
 };
 reproductor.alDarLaVuelta = () => {
   const velocidad = Number($("velocidad").value);
-  if (presionado("subir") && velocidad < 100) ponerVelocidad(velocidad + 5);
+  if (presionado("subir") && velocidad < (modo === "escalas" ? $("velocidad").max : 100)) ponerVelocidad(velocidad + 5);
 };
 
 // ---------------------------------------------------------------- dibujar
@@ -900,7 +1098,7 @@ function cuadro(ahora) {
   if (abierto >= 1) destello = null;
   // detenida, la ventana no gasta: solo se dibuja si algo cambió
   const quieto = vista === "trabajo" ? !reproductor.sonando && !destello : vista === "inicio" && impulsos.every((i) => i === 0);
-  const estado = [vista, t, zoom, elegida, arrastrada, vacio, escrito, acorde, posicion, tab, destello, practica.activa, practica.actual, porSacar, reproductor.bucle, oscuro.matches, document.fonts.status];
+  const estado = [vista, t, zoom, elegida, arrastrada, vacio, escrito, acorde, posicion, estudio.ver, tab, destello, practica.activa, practica.actual, porSacar, reproductor.bucle, oscuro.matches, document.fonts.status];
   estado.push(...["tab", "cancion", "cuerdas"].flatMap((id) => [$(id).clientWidth, $(id).clientHeight]), devicePixelRatio);
   if (quieto && estado.every((valor, i) => valor === ultimo[i])) return;
   ultimo = estado;
@@ -915,7 +1113,7 @@ function cuadro(ahora) {
     const { sonando, bucle } = reproductor;
     const { contorno, posibles_solos } = parteActual();
     const enSolo = modo === "solo";
-    dibujarCancion($("cancion"), { contorno, solos: enSolo ? posibles_solos : [] }, cancion.dur, {
+    if (modo !== "escalas") dibujarCancion($("cancion"), { contorno, solos: enSolo ? posibles_solos : [] }, cancion.dur, {
       tramo: tramoALaVista(),
       t: (tab?.tramo.desde ?? 0) + t,
     });
@@ -928,10 +1126,13 @@ function cuadro(ahora) {
       bucle,
       esperadas,
       destello: destello && !calmo.matches && { notas: destello.notas, avance: abierto },
+      ver: estudio.ver,
+      deMemoria: deMemoria(),
     });
     if (enSolo) dibujarMelodia($("melodia"), tab, reproductor.dur, { t, bucle });
     escribir($("posicion").firstElementChild, `Compás ${Math.max(0, compasEn(t)) + 1} de ${iniciosDeCompas().length}`);
-    escribir($("posicion").lastElementChild, `${reloj(tab.tramo.desde + t)} de la canción`);
+    const suena = modo === "escalas" && tab.acordes.find((a) => t < a.hasta - 0.02);
+    escribir($("posicion").lastElementChild, suena ? `Suena ${suena.nombre}` : `${reloj(tab.tramo.desde + t)} de la canción`);
   }
 }
 
@@ -1032,7 +1233,7 @@ elegirRango($("melodia"), {
   let agarre = null;
   const bajo = ({ offsetX: x, offsetY: y }) => {
     const nota = notaEn(canvas, tab, reproductor.t, zoom, x, y);
-    return { nota, indice: nota ? -1 : acordeEn(canvas, tab, reproductor.t, zoom, x, y) };
+    return { nota, indice: nota || modo === "escalas" ? -1 : acordeEn(canvas, tab, reproductor.t, zoom, x, y) };
   };
   /** Si el puntero toma la nota elegida para moverla, o su orilla para alargarla. Lo demás arrastra la tab. */
   const queToma = (e) => {
@@ -1091,6 +1292,7 @@ elegirRango($("melodia"), {
       const { nota, indice } = bajo(e);
       const punto = !agarre.sonaba && puntoEn(canvas, tab, reproductor.t, zoom, e.offsetX, e.offsetY);
       if (practica.activa) nota && irA(nota.ini);
+      else if (modo === "escalas") nota && (reproductor.ir(nota.ini), agarre.sonaba || oir(nota));
       else if (indice >= 0) elegirAcorde(indice);
       else if (!nota && punto) ponerVacio(punto.segundo, punto.cuerda);
       else elegir(nota);
@@ -1109,13 +1311,15 @@ elegirRango($("melodia"), {
 {
   const canvas = $("mastil");
   const bajo = (e) => {
-    const que = !practica.activa && eleccion();
-    return que ? lugarEn(canvas, tab, { eleccion: que, posicion: modo === "solo" ? null : tab.posiciones[posicion] }, e.offsetX, e.offsetY) : null;
+    if (practica.activa) return null; // lo que suene aquí lo oiría la entrada
+    const que = eleccion();
+    return que || modo === "escalas" ? lugarEn(canvas, tab, { eleccion: que, posicion: modo === "solo" ? null : tab.posiciones[posicion] }, e.offsetX, e.offsetY) : null;
   };
   canvas.onpointermove = (e) => canvas.classList.toggle("sobre-lugar", Boolean(bajo(e)));
   canvas.onclick = (e) => {
     const lugar = bajo(e);
     if (!lugar) return;
+    if (modo === "escalas") return oir(notaSimple(tab.afinacion.cuerdas[lugar.cuerda] + lugar.traste));
     const nota = notaElegida();
     // la misma altura en otra cuerda conserva el bend
     const igual = nota && lugaresDe(nota).some((l) => l.cuerda === lugar.cuerda && l.traste === lugar.traste);
@@ -1148,15 +1352,15 @@ elegirRango($("melodia"), {
 }
 
 /** Los popover se abren junto al botón que los llama, sin salirse de la ventana. */
+function ubicar(cuadro, junto) {
+  const cerca = junto.getBoundingClientRect();
+  const cabeAbajo = cerca.bottom + cuadro.offsetHeight + 16 < innerHeight;
+  cuadro.style.top = `${cabeAbajo ? cerca.bottom + 8 : cerca.top - cuadro.offsetHeight - 8}px`;
+  cuadro.style.left = `${Math.max(12, Math.min(cerca.left, innerWidth - cuadro.offsetWidth - 12))}px`;
+}
 for (const boton of document.querySelectorAll("[popovertarget]")) {
   const cuadro = $(boton.getAttribute("popovertarget"));
-  cuadro.ontoggle = ({ newState }) => {
-    if (newState !== "open") return;
-    const cerca = boton.getBoundingClientRect();
-    const cabeAbajo = cerca.bottom + cuadro.offsetHeight + 16 < innerHeight;
-    cuadro.style.top = `${cabeAbajo ? cerca.bottom + 8 : cerca.top - cuadro.offsetHeight - 8}px`;
-    cuadro.style.left = `${Math.max(12, Math.min(cerca.left, innerWidth - cuadro.offsetWidth - 12))}px`;
-  };
+  cuadro.ontoggle = ({ newState }) => newState === "open" && ubicar(cuadro, boton);
 }
 
 // lo que se usó con el mouse no se queda con el foco, para que espacio y las flechas sigan siendo de la canción
@@ -1167,7 +1371,7 @@ addEventListener("click", (e) => conMouse && e.target.closest("button")?.blur(),
 addEventListener("change", (e) => conMouse && e.target.blur());
 
 addEventListener("keydown", (e) => {
-  if ($("ventana").dataset.vista !== "trabajo" || e.target.tagName === "SELECT") return;
+  if ($("ventana").dataset.vista !== "trabajo" || e.target.tagName === "SELECT" || $("escribir").contains(e.target)) return;
   if (e.target === $("velocidad") && e.key.startsWith("Arrow")) return;
   if (e.target === $("en-toda") && e.key === " ") return;
   if (e.target.tagName === "BUTTON" && [" ", "Enter"].includes(e.key)) return;
@@ -1190,7 +1394,9 @@ addEventListener("keydown", (e) => {
     g: siguientePista,
     m: alternarMetronomo,
     ...(tab.notas.length > 0 && { n: alternarPractica }),
-    ...(modo === "improvisar" && { f: pedirFrase, ",": () => moverPosicion(-1), ".": () => moverPosicion(1) }),
+    ...(modo !== "solo" && { ",": () => moverPosicion(-1), ".": () => moverPosicion(1) }),
+    ...(modo === "improvisar" && { f: pedirFrase }),
+    ...(deMemoria() && { f: otrasNotas }),
     ...(conNota && { Backspace: borrarElegida, Delete: borrarElegida }),
   };
   // esperando notas no hay nada que corregir, y las flechas pasan de una a otra
@@ -1204,6 +1410,7 @@ addEventListener("keydown", (e) => {
       conTab.ArrowRight = () => practica.ir(practica.actual + 1);
     }
   }
+  if (modo === "escalas") delete conTab.Enter; // aquí no se corrige
   // con ⌘ o Ctrl, las letras son del sistema, menos deshacer
   const deLaApp = e.metaKey || e.ctrlKey || e.altKey ? tab && { z: () => tab.cambios && deshacer() } : { ...siempre, ...conTab };
   const acciones = deLaApp || {};
@@ -1213,7 +1420,12 @@ addEventListener("keydown", (e) => {
 });
 
 $("elegir").onclick = elegirArchivo;
-$("otra").onclick = irAlInicio;
+$("otra").onclick = $("volver").onclick = irAlInicio;
+$("escalas").onclick = verEscalas;
+$("material").onchange = (e) => estudiar({ material: e.target.value });
+$("dibujo").onchange = (e) => estudiar({ dibujo: e.target.value });
+$("otras").onclick = otrasNotas;
+for (const boton of $("ver").children) boton.onclick = () => verEnElMastil(boton.dataset.ver);
 $("exportar").onclick = exportar;
 $("sacar").onclick = () => sacar(porSacar);
 $("borrar").onclick = borrarElegida;
@@ -1238,13 +1450,18 @@ $("acercar").onclick = () => (zoom = Math.min(600, zoom * 1.25));
 $("alejar").onclick = () => (zoom = Math.max(45, zoom / 1.25));
 $("velocidad").oninput = (e) => ponerVelocidad(Number(e.target.value));
 $("subir").onclick = () => $("subir").setAttribute("aria-pressed", !presionado("subir"));
-$("afinacion").onchange = (e) => afinar(e.target.value);
+$("afinacion").onchange = (e) => (e.target.value === A_MANO ? escribirAfinacion() : afinar(e.target.value));
+$("escritas").oninput = () => ((octavas = 0), entender());
+$("mas-grave").onclick = () => (octavas--, entender());
+$("mas-aguda").onclick = () => (octavas++, entender());
+$("escribir").onsubmit = (e) => (e.preventDefault(), usarAfinacion());
 $("instrumento").onchange = (e) => cambiarInstrumento(e.target.value);
 $("idear").onclick = pedirFrase;
 $("quitar").onclick = () => improvisar({ tipo: "quitar" });
 $("bajar").onclick = () => moverPosicion(-1);
 $("trepar").onclick = () => moverPosicion(1);
-$("tonica").onchange = $("modo-escala").onchange = ponerEscala;
+$("modo-escala").onchange = ponerEscala;
+$("tonica").onchange = (e) => (modo === "escalas" ? estudiar({ tonica: Number(e.target.value) }) : ponerEscala());
 $("raiz").onchange = $("clase").onchange = ponerAcorde;
 for (const boton of $("modo").children) {
   boton.onclick = () => boton.dataset.modo !== modo && (boton.dataset.modo === "solo" ? verSolo() : verImprovisar());
@@ -1264,7 +1481,11 @@ listen("actualizando", alActualizar);
 if (!navigator.userAgent.includes("Mac")) $("tecla-mando").textContent = "Ctrl";
 leerColores();
 oscuro.addEventListener("change", leerColores);
-$("afinacion").append(...(await invoke("afinaciones")).map(([clave, nombre]) => new Option(nombre, clave)));
+$("afinacion").append(
+  ...(await invoke("afinaciones")).map(([clave, nombre]) => new Option(nombre, clave)),
+  ...guardado("afinaciones", []).map(({ clave, nombre }) => new Option(nombre, clave)),
+  new Option("Escribir otra…", A_MANO),
+);
 irAlInicio();
 buscarVersion();
 requestAnimationFrame(cuadro);

@@ -5,6 +5,7 @@ mod audio;
 mod biblioteca;
 mod descarga;
 mod en_vivo;
+mod estudio;
 mod improvisacion;
 mod modelo;
 
@@ -14,8 +15,9 @@ use std::time::Duration;
 
 use anyhow::Context;
 use nucleo::{
-    Acorde, Afinacion, Analisis, Cambio, Cancion, Escala, Formato, Instrumento, NotaTab, Papel, Pistas, Posicion,
-    Pulso, Resumen, Tab, Tramo, corregir, escuchar, exportar, nombres, papeles, posiciones,
+    Acorde, Afinacion, Analisis, Cambio, Cancion, Confianza, Escala, Formato, Grado, Instrumento, Nota, NotaTab, Papel,
+    Pistas, Posicion, Pulso, Resumen, Tab, Tramo, afinacion_escrita, corregir, escuchar, exportar, nombres, papeles,
+    posiciones, sonar,
 };
 use separador::Avance;
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 use biblioteca::{Audios, Biblioteca, Carpeta, Guardada, Sesion};
 use en_vivo::{EnVivo, Entrada, Practica};
+use estudio::{Ejercicio, Pedido, con_metronomo as agregar_metronomo};
 use improvisacion::{Accion, Idea, Improvisacion};
 
 /// Lo que está abierto en la ventana.
@@ -46,6 +49,7 @@ struct Estado {
     abierta: Mutex<Option<Abierta>>,
     separando: Mutex<Option<Arc<Avance>>>,
     en_vivo: Mutex<Option<EnVivo>>,
+    ejercicio: Mutex<Option<Ejercicio>>,
 }
 
 impl Estado {
@@ -55,6 +59,10 @@ impl Estado {
 
     fn separando(&self) -> MutexGuard<'_, Option<Arc<Avance>>> {
         self.separando.lock().unwrap_or_else(|envenenado| envenenado.into_inner())
+    }
+
+    fn ejercicio(&self) -> MutexGuard<'_, Option<Ejercicio>> {
+        self.ejercicio.lock().unwrap_or_else(|envenenado| envenenado.into_inner())
     }
 
     fn en_vivo(&self) -> MutexGuard<'_, Option<EnVivo>> {
@@ -121,6 +129,54 @@ struct VistaFrase {
     tramo: Tramo,
     posicion: Posicion,
     audio: PathBuf,
+}
+
+impl VistaAcorde {
+    fn de(acorde: Acorde, escala: &Escala) -> Self {
+        Self {
+            nombre: acorde.nombre(escala),
+            notas: nombres(escala, &acorde),
+            papeles: papeles(escala, &acorde),
+            acorde,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct VistaEjercicio {
+    #[serde(flatten)]
+    tab: VistaTab,
+    /// Los que suenan de fondo.
+    acordes: Vec<VistaAcorde>,
+    /// De Do a Si, qué es cada nota en lo que se estudia.
+    grados: [Option<Grado>; 12],
+    posiciones: Vec<Posicion>,
+    posicion: usize,
+    completo: PathBuf,
+    fondo: PathBuf,
+}
+
+impl VistaEjercicio {
+    fn de(e: &Ejercicio, pedido: &Pedido) -> Self {
+        let escala = pedido.estudio.escala();
+        Self {
+            tab: VistaTab {
+                tramo: e.leccion.analisis.tramo,
+                notas: e.tab.notas.clone(),
+                afinacion: e.tab.afinacion.clone(),
+                pulso: e.tab.pulso.clone(),
+                cents: 0.0,
+                octavas: 0,
+                cambios: 0,
+            },
+            acordes: e.leccion.acordes.iter().map(|&acorde| VistaAcorde::de(acorde, &escala)).collect(),
+            grados: pedido.estudio.grados(),
+            posiciones: e.posiciones.clone(),
+            posicion: e.posicion,
+            completo: e.completo.clone(),
+            fondo: e.fondo.clone(),
+        }
+    }
 }
 
 impl VistaCancion {
@@ -300,19 +356,36 @@ fn cancelar(estado: State<Estado>) {
 #[tauri::command(async)]
 fn transcribir(estado: State<Estado>, tramo: Tramo) -> Respuesta<VistaTab> {
     con_la_abierta(&estado, |a| {
-        a.sesion = Some(Sesion { analisis: a.cancion.transcribir(tramo), cambios: Vec::new() });
+        // si ya dijiste en qué afinación está, vale para toda la canción
+        let elegida = a.tab().map(|tab| tab.afinacion).filter(|afinacion| afinacion.confianza == Confianza::Manual);
+        a.sesion = Some(Sesion { analisis: a.cancion.transcribir(tramo, elegida.as_ref()), cambios: Vec::new() });
         guardar(a)
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn cambiar(estado: State<Estado>, cambio: Cambio) -> Respuesta<VistaTab> {
     con_la_abierta(&estado, |a| {
         if let Some(sesion) = &mut a.sesion {
             sesion.cambios.push(cambio);
+            oir_mas_abajo(&a.cancion, sesion);
         }
         guardar(a)
     })
+}
+
+/// Con una afinación más grave que la que se dedujo, aparecen notas que antes no podían ser de la guitarra. Se oye el
+/// tramo de nuevo, salvo que ya lo hayas corregido a mano.
+fn oir_mas_abajo(cancion: &Cancion, sesion: &mut Sesion) {
+    let Sesion { analisis, cambios } = sesion;
+    let solo_afinar = cambios.iter().all(|c| matches!(c, Cambio::Afinar { .. }));
+    let nueva = corregir(analisis, cambios).afinacion;
+    if solo_afinar && cancion.instrumento() == Instrumento::Guitarra && nueva.cuerdas[0] < analisis.afinacion.cuerdas[0]
+    {
+        // conserva la deducida, para que deshacer vuelva a ella
+        let deducida = analisis.afinacion.clone();
+        *analisis = Analisis { afinacion: deducida, ..cancion.transcribir(analisis.tramo, Some(&nueva)) };
+    }
 }
 
 #[tauri::command]
@@ -372,12 +445,7 @@ fn ver_improvisacion(
     }
     let afinacion = improvisacion.afinacion(resumen).clone();
     let armonia = improvisacion.armonia(resumen);
-    let acordes = armonia.acordes.iter().map(|&acorde| VistaAcorde {
-        nombre: acorde.nombre(&armonia.escala),
-        notas: nombres(&armonia.escala, &acorde),
-        papeles: papeles(&armonia.escala, &acorde),
-        acorde,
-    });
+    let acordes = armonia.acordes.iter().map(|&acorde| VistaAcorde::de(acorde, &armonia.escala));
     Ok(VistaImprovisacion {
         acordes: acordes.collect(),
         escala: armonia.escala,
@@ -395,17 +463,49 @@ fn ver_improvisacion(
     })
 }
 
-/// Una de las pistas de la canción abierta, con un clic en cada beat. Va mezclado en el audio para que caiga justo
-/// a cualquier velocidad.
+/// Una de las pistas de la canción abierta, o del ejercicio, con un clic en cada beat.
 #[tauri::command(async)]
 fn con_metronomo(estado: State<Estado>, pista: PathBuf) -> Respuesta<PathBuf> {
+    if let Some(ejercicio) = estado.ejercicio().as_ref().filter(|e| e.tiene(&pista)) {
+        return ejercicio.con_metronomo(&pista).map_err(en_palabras);
+    }
     con_la_abierta(&estado, |a| {
-        anyhow::ensure!(a.audios.tiene(&pista), "Esa pista no es de la canción abierta.");
-        let pulso = &a.cancion.resumen().pulso;
-        a.audios
-            .mezcla("metronomo", &pista, |ruta| audio::sumar_metronomo(&pista, ruta, pulso))
-            .context("No se pudo agregar el metrónomo")
+        let carpeta = pista.parent().filter(|_| a.audios.tiene(&pista));
+        agregar_metronomo(
+            carpeta.context("Esa pista no es de la canción abierta.")?,
+            &pista,
+            &a.cancion.resumen().pulso,
+        )
     })
+}
+
+/// Arma un ejercicio de una escala o un arpegio.
+#[tauri::command(async)]
+fn estudiar(app: AppHandle, estado: State<Estado>, pedido: Pedido) -> Respuesta<VistaEjercicio> {
+    let mut ejercicio = estado.ejercicio();
+    let nuevo = para_estudiar(&app).and_then(|carpeta| Ejercicio::preparar(carpeta, &pedido)).map_err(en_palabras)?;
+    let vista = VistaEjercicio::de(&nuevo, &pedido);
+    *ejercicio = Some(nuevo);
+    Ok(vista)
+}
+
+fn para_estudiar(app: &AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_data_dir()?.join("estudio"))
+}
+
+/// Una nota sola, para oírla al elegirla. Van las muestras tal cual, en `f32` a 44100 Hz.
+#[tauri::command(async)]
+fn tocar_nota(nota: Nota, cents: f64) -> tauri::ipc::Response {
+    let dura = nota.dur().clamp(0.6, 1.6);
+    let sola = Nota { ini: 0.0, fin: dura, slide: false, ligada: false, ..nota };
+    let muestras = sonar(&[sola], cents, dura + 0.1);
+    tauri::ipc::Response::new(muestras.iter().flat_map(|v| (0.35 * v).to_le_bytes()).collect::<Vec<u8>>())
+}
+
+/// Entiende una afinación escrita a mano; el error dice qué tiene de malo.
+#[tauri::command]
+fn leer_afinacion(texto: String, octavas: i32) -> Respuesta<Afinacion> {
+    afinacion_escrita(&texto, octavas).map_err(en_palabras)
 }
 
 #[tauri::command(async)]
@@ -441,6 +541,7 @@ fn dejar_de_practicar(estado: State<Estado>) {
 enum Hoja {
     Solo,
     Improvisar,
+    Escalas,
 }
 
 /// Escribe la tab en `ruta`; el formato sale de la extensión.
@@ -452,14 +553,20 @@ fn exportar_a(estado: State<Estado>, hoja: Hoja, ruta: PathBuf) -> Respuesta<()>
         Some("txt") => Formato::Texto,
         _ => return Err("Elige un nombre terminado en .gp5, .mid o .txt.".into()),
     };
-    con_la_abierta(&estado, |a| {
-        let tab = match hoja {
-            Hoja::Solo => a.tab(),
-            Hoja::Improvisar => a.improvisacion.as_ref().and_then(Improvisacion::tab),
-        };
-        let bytes = exportar(&tab.context("Todavía no hay una tab que exportar.")?, &a.titulo, formato)?;
+    let escribir = |tab: Option<&Tab>, titulo: &str| {
+        let bytes = exportar(tab.context("Todavía no hay una tab que exportar.")?, titulo, formato)?;
         std::fs::write(&ruta, bytes).with_context(|| format!("No se pudo escribir {}", ruta.display()))
-    })
+    };
+    match hoja {
+        Hoja::Solo => con_la_abierta(&estado, |a| escribir(a.tab().as_ref(), &a.titulo)),
+        Hoja::Improvisar => {
+            con_la_abierta(&estado, |a| escribir(a.improvisacion.as_ref().and_then(|i| i.tab()).as_ref(), &a.titulo))
+        }
+        Hoja::Escalas => {
+            let titulo = ruta.file_stem().unwrap_or_default().to_string_lossy();
+            escribir(estado.ejercicio().as_ref().map(|e| &e.tab), &titulo).map_err(en_palabras)
+        }
+    }
 }
 
 fn con_la_abierta<T>(estado: &Estado, hacer: impl FnOnce(&mut Abierta) -> anyhow::Result<T>) -> Respuesta<T> {
@@ -523,6 +630,9 @@ fn main() {
             tocar_tab,
             improvisar,
             con_metronomo,
+            estudiar,
+            tocar_nota,
+            leer_afinacion,
             entradas,
             practicar,
             dejar_de_practicar,
@@ -534,8 +644,11 @@ fn main() {
         .expect("no se pudo abrir la ventana")
         .run(|app, evento| {
             // al partir también, por si la última vez no alcanzó a cerrarse bien
-            if let (RunEvent::Ready | RunEvent::Exit, Ok(biblioteca)) = (evento, biblioteca(app)) {
-                biblioteca.cerrar(None);
+            if let RunEvent::Ready | RunEvent::Exit = evento {
+                if let Ok(biblioteca) = biblioteca(app) {
+                    biblioteca.cerrar(None);
+                }
+                let _ = para_estudiar(app).map(std::fs::remove_dir_all);
             }
         });
 }

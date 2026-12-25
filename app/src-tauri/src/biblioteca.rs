@@ -77,6 +77,31 @@ pub fn mudar(antes: &Path, ahora: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// El audio de algo que se mezcla sobre la marcha en `carpeta`: `crear` lo escribe si todavía no está. Cada mezcla
+/// tiene su nombre, para que el reproductor no se quede con la anterior, y de cada `tipo` solo se conserva la última.
+pub fn mezcla(
+    carpeta: &Path,
+    tipo: &str,
+    que_suena: &impl Serialize,
+    crear: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> anyhow::Result<PathBuf> {
+    let ruta = carpeta.join(format!("{tipo}-{}.wav", huella(&serde_json::to_vec(que_suena)?)));
+    if ruta.exists() {
+        return Ok(ruta);
+    }
+    for vieja in fs::read_dir(carpeta)?.flatten() {
+        if vieja.file_name().to_string_lossy().starts_with(&format!("{tipo}-")) {
+            // en Windows no se puede borrar mientras el reproductor la suelta; se irá con la próxima
+            let _ = fs::remove_file(vieja.path());
+        }
+    }
+    // primero a un lado: una a medias no puede pasar por completa
+    let a_medias = carpeta.join(format!("{tipo}.nuevo"));
+    crear(&a_medias)?;
+    fs::rename(a_medias, &ruta)?;
+    Ok(ruta)
+}
+
 fn huella(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
@@ -315,29 +340,14 @@ impl Audios {
         .context("No se pudo preparar el audio con la guitarra")
     }
 
-    /// El audio de algo que se mezcla sobre la marcha: `crear` lo escribe si todavía no está. Cada mezcla tiene su
-    /// nombre, para que el reproductor no se quede con la anterior, y de cada `tipo` solo se conserva la última.
+    /// Lo que hace [`mezcla`], entre los audios de esta canción.
     pub fn mezcla(
         &self,
         tipo: &str,
         que_suena: &impl Serialize,
         crear: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> anyhow::Result<PathBuf> {
-        let ruta = self.0.join(format!("{tipo}-{}.wav", huella(&serde_json::to_vec(que_suena)?)));
-        if ruta.exists() {
-            return Ok(ruta);
-        }
-        for vieja in fs::read_dir(&self.0)?.flatten() {
-            if vieja.file_name().to_string_lossy().starts_with(&format!("{tipo}-")) {
-                // en Windows no se puede borrar mientras el reproductor la suelta; se irá con la próxima
-                let _ = fs::remove_file(vieja.path());
-            }
-        }
-        // primero a un lado: una a medias no puede pasar por completa
-        let a_medias = self.0.join(format!("{tipo}.nuevo"));
-        crear(&a_medias)?;
-        fs::rename(a_medias, &ruta)?;
-        Ok(ruta)
+        mezcla(&self.0, tipo, que_suena, crear)
     }
 
     pub fn tiene(&self, archivo: &Path) -> bool {

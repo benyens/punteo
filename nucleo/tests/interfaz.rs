@@ -1,9 +1,9 @@
 //! Todo se prueba por la interfaz pública, igual que lo usa la app.
 
 use nucleo::{
-    Acorde, Afinacion, Analisis, Armonia, Cambio, Cancion, Clase, Confianza, Escala, Formato, Golpe, Instrumento, Modo,
-    Motivo, Nota, Oido, Oyente, Papel, Pedido, Pistas, Posicion, Pulso, Resumen, SR, Tab, Tramo, afinacion_por_clave,
-    corregir, exportar, inventar, papeles, posiciones, sonar,
+    Acorde, Afinacion, Analisis, Armonia, Cambio, Cancion, Clase, Confianza, Dibujo, Escala, Estudio, Formato, Golpe,
+    Instrumento, Material, Modo, Motivo, Nota, Oido, Oyente, Papel, Pedido, Pistas, Posicion, Pulso, Resumen, SR, Tab,
+    Tramo, afinacion_por_clave, corregir, exportar, inventar, papeles, posiciones, sonar,
 };
 
 const ESTANDAR: [i32; 6] = [40, 45, 50, 55, 59, 64];
@@ -48,7 +48,7 @@ fn en_silencio(largo: usize) -> Pistas {
 }
 
 fn entera(cancion: &Cancion) -> Analisis {
-    cancion.transcribir(Tramo { desde: 0.0, hasta: cancion.dur() })
+    cancion.transcribir(Tramo { desde: 0.0, hasta: cancion.dur() }, None)
 }
 
 fn alturas(analisis: &Analisis) -> Vec<i32> {
@@ -126,6 +126,32 @@ fn mide_una_grabacion_corrida() {
     let analisis = entera(&escuchar(escala.iter().map(|m| cuerda(0.33, |_| *m as f64 - 0.35)).collect()));
     assert!((analisis.cents + 35.0).abs() < 6.0, "midió {}", analisis.cents);
     assert_eq!(alturas(&analisis), escala);
+}
+
+#[test]
+fn un_ejercicio_se_exporta_y_con_ocho_cuerdas_dice_en_que_formato() {
+    let estudio = Estudio { tonica: 9, material: Material::Escala(Modo::Menor), dibujo: Dibujo::Tres, semilla: 0 };
+    let en = |clave: &str| {
+        let afinacion = afinacion_por_clave(clave).unwrap();
+        let leccion = estudio.leccion(&afinacion, posiciones(&estudio.escala(), &afinacion.cuerdas)[2]);
+        corregir(&leccion.analisis, &[])
+    };
+    assert!(exportar(&en("7-cuerdas"), "La menor", Formato::Gp5).is_ok());
+    let error = exportar(&en("8-cuerdas"), "La menor", Formato::Gp5).unwrap_err().to_string();
+    assert!(error.contains("7 cuerdas"));
+    let texto = String::from_utf8(exportar(&en("8-cuerdas"), "La menor", Formato::Texto).unwrap()).unwrap();
+    assert!(texto.contains("F#|"));
+}
+
+/// Un barítono afinado una octava abajo: con la estándar, sus notas graves no podían ser de la guitarra.
+#[test]
+fn con_una_afinacion_mas_grave_se_oyen_las_notas_que_faltaban() {
+    let toca = [40, 33, 35, 38, 45, 33, 36, 40, 31, 43];
+    let cancion = escuchar(toca.iter().map(|midi| cuerda(0.4, |_| *midi as f64)).collect());
+    let tramo = Tramo { desde: 0.0, hasta: cancion.dur() };
+    let oye = |clave: &str| alturas(&cancion.transcribir(tramo, afinacion_por_clave(clave).as_ref()));
+    assert_eq!(oye("estandar"), [40, 38, 45, 40, 43]);
+    assert_eq!(oye("a-mano:28,33,40,45,50,54"), toca);
 }
 
 #[test]

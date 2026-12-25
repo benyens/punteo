@@ -3,7 +3,7 @@
 //! ```text
 //! let resumen  = escuchar(&pistas)?;               // una vez: afinación, pulso, quién lleva los solos
 //! let cancion  = Cancion::nueva(instrumento, pista, resumen);
-//! let analisis = cancion.transcribir(tramo);       // las notas de un tramo; no se modifica nunca
+//! let analisis = cancion.transcribir(tramo, None); // las notas de un tramo; no se modifica nunca
 //! let tab      = corregir(&analisis, &cambios);    // cuerda y traste, con los cambios de la persona
 //! let bytes    = exportar(&tab, "Título", Formato::Gp5)?;
 //! ```
@@ -15,6 +15,7 @@ mod afinacion;
 mod armonia;
 mod correcciones;
 mod digitacion;
+mod estudio;
 mod exportar;
 mod frases;
 mod golpes;
@@ -34,9 +35,12 @@ mod sonido;
 
 use serde::{Deserialize, Serialize};
 
-pub use afinacion::{Afinacion, Confianza, conocidas as afinaciones, por_clave as afinacion_por_clave};
+pub use afinacion::{
+    Afinacion, Confianza, conocidas as afinaciones, escrita as afinacion_escrita, por_clave as afinacion_por_clave,
+};
 pub use armonia::{Acorde, Armonia, Arreglo, Clase, Escala, Modo, Papel, nombres, papeles};
 pub use correcciones::{Cambio, corregir};
+pub use estudio::{Dibujo, Estudio, Grado, Leccion, Material};
 pub use exportar::{Formato, exportar};
 pub use frases::{Pedido, inventar};
 pub use mastil::{Posicion, posiciones};
@@ -44,7 +48,7 @@ pub use motivos::{Golpe, Motivo};
 pub use nota::{Nota, nombre};
 pub use oido::{Oido, Oyente};
 pub use ritmo::Pulso;
-pub use sonido::{clic, sonar};
+pub use sonido::{acompanar, clic, sonar};
 
 use afinacion::Bajo;
 use golpes::Golpes;
@@ -237,16 +241,18 @@ impl Cancion {
         self.pista.len() as f64 / SR as f64
     }
 
-    /// Las notas de un tramo. Los segundos del resultado parten en `tramo.desde`.
-    pub fn transcribir(&self, tramo: Tramo) -> Analisis {
+    /// Las notas de un tramo. Los segundos del resultado parten en `tramo.desde`. `elegida` manda sobre la afinación
+    /// que se dedujo: de su cuerda más grave depende hasta dónde hay que oír.
+    pub fn transcribir(&self, tramo: Tramo, elegida: Option<&Afinacion>) -> Analisis {
         let desde = tramo.desde.clamp(0.0, self.dur() - 1.0);
         let tramo = Tramo { desde, hasta: tramo.hasta.clamp(desde + 1.0, self.dur()) };
         let muestra = |t: f64| (t * SR as f64) as usize;
         let x = &self.pista[muestra(tramo.desde)..muestra(tramo.hasta).min(self.pista.len())];
         let x22 = remuestrear(x, SR, SR_NOTAS);
         let cuadros = solo::cuadros(x, SR);
-        let afinacion = match self.instrumento {
-            Instrumento::Guitarra => self.resumen.afinacion.clone(),
+        let afinacion = match (elegida, self.instrumento) {
+            (Some(elegida), _) => elegida.clone(),
+            (None, Instrumento::Guitarra) => self.resumen.afinacion.clone(),
             // pasarlo a guitarra ya es cambiarlo: no hay por qué heredarle una afinación rara
             _ => afinacion_por_clave("estandar").expect("es una de las conocidas"),
         };

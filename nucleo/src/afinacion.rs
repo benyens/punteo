@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use anyhow::{bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use crate::modelos::{self, Activaciones, CUADROS_POR_SEGUNDO, PRIMERA_NOTA};
@@ -49,7 +50,7 @@ const fn conocida(clave: &'static str, nombre: &'static str, cuerdas: &'static [
     Conocida { clave, nombre, cuerdas, rareza }
 }
 
-static CONOCIDAS: [Conocida; 17] = [
+static CONOCIDAS: [Conocida; 20] = [
     conocida("estandar", "Estándar (E A D G B E)", &[40, 45, 50, 55, 59, 64], 0.0),
     conocida("eb", "Medio tono abajo (Eb Ab Db Gb Bb Eb)", &[39, 44, 49, 54, 58, 63], 1.1),
     conocida("d", "Un tono abajo (D G C F A D)", &[38, 43, 48, 53, 57, 62], 1.8),
@@ -64,6 +65,9 @@ static CONOCIDAS: [Conocida; 17] = [
     conocida("7-cuerdas", "7 cuerdas (B E A D G B E)", &[35, 40, 45, 50, 55, 59, 64], 2.4),
     conocida("7-drop-a", "7 cuerdas drop A (A E A D G B E)", &[33, 40, 45, 50, 55, 59, 64], 3.2),
     conocida("7-bb", "7 cuerdas medio tono abajo (Bb Eb Ab Db Gb Bb Eb)", &[34, 39, 44, 49, 54, 58, 63], 3.4),
+    conocida("8-cuerdas", "8 cuerdas (F# B E A D G B E)", &[30, 35, 40, 45, 50, 55, 59, 64], 3.6),
+    conocida("8-drop-e", "8 cuerdas drop E (E B E A D G B E)", &[28, 35, 40, 45, 50, 55, 59, 64], 3.8),
+    conocida("8-f", "8 cuerdas medio tono abajo (F Bb Eb Ab Db Gb Bb Eb)", &[29, 34, 39, 44, 49, 54, 58, 63], 3.8),
     conocida("dadgad", "DADGAD", &[38, 45, 50, 55, 57, 62], 3.4),
     conocida("sol-abierto", "Sol abierto (D G D G B D)", &[38, 43, 50, 55, 59, 62], 3.4),
     conocida("re-abierto", "Re abierto (D A D F# A D)", &[38, 45, 50, 54, 57, 62], 3.6),
@@ -87,7 +91,77 @@ pub fn conocidas() -> Vec<(&'static str, &'static str)> {
 }
 
 pub fn por_clave(clave: &str) -> Option<Afinacion> {
+    if let Some(alturas) = clave.strip_prefix(A_MANO) {
+        return a_mano(alturas.split(',').map(|a| a.parse().ok()).collect::<Option<_>>()?).ok();
+    }
     CONOCIDAS.iter().find(|c| c.clave == clave).map(|c| c.como(Confianza::Manual, String::new()))
+}
+
+/// La clave de una afinación escrita a mano son sus alturas, así que se entiende en cualquier computador.
+const A_MANO: &str = "a-mano:";
+
+/// Lee una afinación escrita de la cuerda más grave a la más aguda: "EADGBE", "E A E A D F#" o "E1 A1 E2 A2 D3 F#3".
+///
+/// Sin octavas, cada cuerda es la primera más aguda que la anterior, y la más grave queda donde suele estar en una
+/// guitarra con ese número de cuerdas. `octavas` la corre entera.
+pub fn escrita(texto: &str, octavas: i32) -> anyhow::Result<Afinacion> {
+    let leidas = leer(texto)?;
+    ensure!((4..=8).contains(&leidas.len()), "Van entre 4 y 8 cuerdas, y ahí hay {}.", leidas.len());
+    let piso = match leidas.len() {
+        8 => 24,
+        7 => 29,
+        _ => 33,
+    };
+    let mut cuerdas: Vec<i32> = Vec::new();
+    for (nota, octava) in leidas {
+        let desde = cuerdas.last().map_or(piso, |previa| previa + 1);
+        cuerdas.push(octava.map_or(desde + (nota - desde).rem_euclid(12), |o| nota + 12 * (o + 1)));
+    }
+    cuerdas.iter_mut().for_each(|c| *c += 12 * octavas);
+    a_mano(cuerdas)
+}
+
+/// Las notas de un texto, de Do (0) a Si (11), con su octava si la trae.
+fn leer(texto: &str) -> anyhow::Result<Vec<(i32, Option<i32>)>> {
+    let sueltas = texto.split(|c: char| c.is_whitespace() || ",-".contains(c)).filter(|p| !p.is_empty()).count() > 1;
+    let mut letras = texto.chars().peekable();
+    let mut notas = Vec::new();
+    while let Some(letra) = letras.next() {
+        if letra.is_whitespace() || ",-".contains(letra) {
+            continue;
+        }
+        let Some(mut nota) = "C D EF G A B".find(letra.to_ascii_uppercase()) else {
+            bail!("No entiendo «{letra}». Usa letras de la A a la G, con # o b.");
+        };
+        // en "eadgbe" la b es un Si, y en "Eb Ab Db" es un bemol
+        let puede_ser_bemol = sueltas || letra.is_uppercase();
+        if letras.next_if(|c| "#♯".contains(*c)).is_some() {
+            nota += 1;
+        } else if letras.next_if(|c| *c == '♭' || (*c == 'b' && puede_ser_bemol)).is_some() {
+            nota += 11;
+        }
+        let octava = letras.next_if(char::is_ascii_digit).and_then(|c| c.to_digit(10));
+        notas.push((nota as i32 % 12, octava.map(|o| o as i32)));
+    }
+    Ok(notas)
+}
+
+fn a_mano(cuerdas: Vec<i32>) -> anyhow::Result<Afinacion> {
+    ensure!(cuerdas.is_sorted_by(|a, b| a < b), "Las cuerdas van de la más grave a la más aguda.");
+    let caben = cuerdas.first().is_some_and(|c| *c >= PRIMERA_NOTA) && cuerdas.last().is_some_and(|c| *c <= 76);
+    ensure!(caben, "Ninguna guitarra llega a esas alturas.");
+    if let Some(conocida) = CONOCIDAS.iter().find(|c| c.cuerdas == cuerdas) {
+        return Ok(conocida.como(Confianza::Manual, String::new()));
+    }
+    let nombres: Vec<String> = cuerdas.iter().map(|c| nombre_con_octava(*c)).collect();
+    let alturas: Vec<String> = cuerdas.iter().map(i32::to_string).collect();
+    Ok(Afinacion {
+        clave: format!("{A_MANO}{}", alturas.join(",")),
+        nombre: format!("A mano ({})", nombres.join(" ")),
+        cuerdas,
+        confianza: Confianza::Manual,
+        motivo: String::new(),
+    })
 }
 
 /// La línea del bajo: en qué altura MIDI está en cada momento.
@@ -290,4 +364,33 @@ fn incomodidad(alturas: &[i32], cuerdas: &[i32]) -> f64 {
     let mut mejor = 9.0;
     probar(alturas, cuerdas, 0, &mut Vec::new(), &mut mejor);
     mejor
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn entiende_una_afinacion_escrita_de_varias_formas() {
+        let cuerdas = |texto, octavas| escrita(texto, octavas).unwrap().cuerdas;
+        assert_eq!(escrita("eadgbe", 0).unwrap().clave, "estandar");
+        assert_eq!(cuerdas("Eb Ab Db Gb Bb Eb", 0), [39, 44, 49, 54, 58, 63]);
+        assert_eq!(cuerdas("eb ab db gb bb eb", 0), [39, 44, 49, 54, 58, 63]);
+        assert_eq!(cuerdas("F#BEADGBE", 0), [30, 35, 40, 45, 50, 55, 59, 64]);
+        // la de un barítono, que va una octava más abajo de donde se supone
+        let baritono = escrita("EAEADF#", -1).unwrap();
+        assert_eq!(baritono.cuerdas, [28, 33, 40, 45, 50, 54]);
+        assert_eq!(baritono.nombre, "A mano (E1 A1 E2 A2 D3 F#3)");
+        assert_eq!(cuerdas("E1 A1 E2 A2 D3 F#3", 0), baritono.cuerdas);
+        assert_eq!(por_clave(&baritono.clave), Some(baritono));
+    }
+
+    #[test]
+    fn dice_que_tiene_de_malo() {
+        let error = |texto| escrita(texto, 0).unwrap_err().to_string();
+        assert!(error("EAHGBE").contains("«H»"));
+        assert!(error("EAD").contains("hay 3"));
+        assert!(error("E2 A1 D3 G3").contains("más grave a la más aguda"));
+        assert!(por_clave("a-mano:40,x").is_none() && por_clave("a-mano:").is_none());
+    }
 }

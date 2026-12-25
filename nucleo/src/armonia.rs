@@ -23,7 +23,7 @@ impl Clase {
     pub const TODAS: [Self; 7] =
         [Self::Mayor, Self::Menor, Self::Quinta, Self::Dominante, Self::Menor7, Self::Mayor7, Self::Semidisminuido];
 
-    fn intervalos(self) -> &'static [i32] {
+    pub(crate) fn intervalos(self) -> &'static [i32] {
         match self {
             Self::Mayor => &[0, 4, 7],
             Self::Mayor7 => &[0, 4, 7, 11],
@@ -82,13 +82,33 @@ pub enum Modo {
     Dorico,
     Frigio,
     Blues,
+    PentatonicaMenor,
+    PentatonicaMayor,
+    MenorArmonica,
+    MenorMelodica,
+    Locrio,
+    FrigioDominante,
 }
 
 impl Modo {
-    pub const TODOS: [Self; 7] =
-        [Self::Menor, Self::Mayor, Self::Blues, Self::Dorico, Self::Mixolidio, Self::Frigio, Self::Lidio];
+    #[cfg(test)]
+    pub const TODOS: [Self; 13] = [
+        Self::Mayor,
+        Self::Mixolidio,
+        Self::Lidio,
+        Self::Menor,
+        Self::Dorico,
+        Self::Frigio,
+        Self::Blues,
+        Self::PentatonicaMenor,
+        Self::PentatonicaMayor,
+        Self::MenorArmonica,
+        Self::MenorMelodica,
+        Self::Locrio,
+        Self::FrigioDominante,
+    ];
 
-    fn intervalos(self) -> &'static [i32] {
+    pub(crate) fn intervalos(self) -> &'static [i32] {
         match self {
             Self::Mayor => &[0, 2, 4, 5, 7, 9, 11],
             Self::Mixolidio => &[0, 2, 4, 5, 7, 9, 10],
@@ -97,13 +117,23 @@ impl Modo {
             Self::Dorico => &[0, 2, 3, 5, 7, 9, 10],
             Self::Frigio => &[0, 1, 3, 5, 7, 8, 10],
             Self::Blues => &[0, 3, 5, 6, 7, 10],
+            Self::PentatonicaMenor => &[0, 3, 5, 7, 10],
+            Self::PentatonicaMayor => &[0, 2, 4, 7, 9],
+            Self::MenorArmonica => &[0, 2, 3, 5, 7, 8, 11],
+            Self::MenorMelodica => &[0, 2, 3, 5, 7, 9, 11],
+            Self::Locrio => &[0, 1, 3, 5, 6, 8, 10],
+            Self::FrigioDominante => &[0, 1, 4, 5, 7, 8, 10],
         }
     }
 
     fn pentatonica(self) -> &'static [i32] {
         match self {
-            Self::Mayor | Self::Mixolidio | Self::Lidio => &[0, 2, 4, 7, 9],
-            Self::Menor | Self::Dorico | Self::Frigio | Self::Blues => &[0, 3, 5, 7, 10],
+            Self::Mayor | Self::Mixolidio | Self::Lidio | Self::PentatonicaMayor => &[0, 2, 4, 7, 9],
+            Self::Menor | Self::Dorico | Self::Frigio | Self::Blues | Self::PentatonicaMenor => &[0, 3, 5, 7, 10],
+            // sin la 7 menor, o sin la 5 justa, la de siempre se saldría de la escala
+            Self::MenorArmonica | Self::MenorMelodica => &[0, 3, 5, 7, 11],
+            Self::Locrio => &[0, 3, 5, 6, 10],
+            Self::FrigioDominante => &[0, 4, 5, 7, 10],
         }
     }
 }
@@ -125,14 +155,15 @@ impl Escala {
     }
 
     /// Con sostenidos o bemoles según la armadura: en Mi mayor hay G#, en Fa menor hay Ab.
-    fn nombre(&self, nota: i32) -> &'static str {
+    pub(crate) fn nombre(&self, nota: i32) -> &'static str {
         let hasta_su_mayor = match self.modo {
-            Modo::Mayor | Modo::Blues => 0,
+            Modo::Mayor | Modo::Blues | Modo::PentatonicaMayor => 0,
             Modo::Mixolidio => 5,
             Modo::Lidio => 7,
-            Modo::Menor => 3,
+            Modo::Menor | Modo::PentatonicaMenor | Modo::MenorArmonica | Modo::MenorMelodica => 3,
             Modo::Dorico => 10,
-            Modo::Frigio => 8,
+            Modo::Frigio | Modo::FrigioDominante => 8,
+            Modo::Locrio => 1,
         };
         let nota = nota.rem_euclid(12);
         match (self.tonica + hasta_su_mayor).rem_euclid(12) {

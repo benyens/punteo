@@ -3,6 +3,7 @@
 use std::f64::consts::TAU;
 
 use crate::SR;
+use crate::armonia::Acorde;
 use crate::nota::Nota;
 
 const CAIDA: f64 = 0.05;
@@ -18,6 +19,29 @@ pub fn sonar(notas: &[Nota], cents: f64, dur: f64) -> Vec<f32> {
     }
     // apenas saturada: le da cuerpo y parejo sin embarrar los bends
     salida.iter_mut().for_each(|v| *v = (*v * 1.8).tanh());
+    salida
+}
+
+/// Los acordes rasgueados en blancas, para tocar encima. Mono a [`SR`].
+pub fn acompanar(acordes: &[Acorde], dur: f64) -> Vec<f32> {
+    /// Lo que demora la púa entre una cuerda y otra.
+    const RASGUEO: f64 = 0.014;
+    let mut salida = vec![0f32; (dur * SR as f64) as usize];
+    for acorde in acordes {
+        // la raíz en las cuerdas graves, y el resto una octava arriba para que no se embarre
+        let raiz = 40 + (acorde.raiz - 4).rem_euclid(12);
+        let intervalos = acorde.clase.intervalos();
+        let quinta = intervalos.iter().find(|i| (6..=7).contains(*i));
+        let voces = [0].iter().chain(quinta).copied().chain(intervalos.iter().map(|i| i + 12));
+        let mitad = (acorde.hasta - acorde.desde) / 2.0;
+        for (i, altura) in voces.enumerate() {
+            for ini in [acorde.desde, acorde.desde + mitad] {
+                let nota = Nota::nueva(ini + i as f64 * RASGUEO, ini + mitad, raiz + altura);
+                pulsar(&mut salida, &nota, None, 0.0);
+            }
+        }
+    }
+    salida.iter_mut().for_each(|v| *v *= 0.35);
     salida
 }
 

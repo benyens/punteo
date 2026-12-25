@@ -41,6 +41,9 @@ function pincelDeCuerda(g, cuerda, total) {
   g.lineWidth = lisa ? 1.1 - 0.12 * (cuerda - (total - 3)) : 1.1 + 0.55 * (total - 3 - cuerda);
 }
 
+/** Lo que se lee en la tab: el traste, o el grado cuando hay que encontrarla de memoria. */
+const rotulo = (nota) => nota.dice ?? nota.traste;
+
 const suenaEn = (nota, t) => nota.ini <= t + 0.01 && nota.fin > t;
 
 /** Cuáles notas van en rojo. */
@@ -135,6 +138,7 @@ function dibujarAcordes(g, tab, geo, { t, ancho, alto, acorde: elegido, sonando 
 
 const NOMBRES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 export const nombreDeNota = (midi) => NOMBRES[midi % 12];
+export const conOctava = (midi) => `${nombreDeNota(midi)}${Math.floor(midi / 12) - 1}`;
 
 /** Las notas de un acorde, partiendo por su raíz. */
 const notasDe = ({ raiz, papeles, notas }) =>
@@ -275,7 +279,7 @@ function notasVisibles(g, tab, geo, ancho, suena) {
     .filter((v) => v.xFin > -60 && v.x < ancho + 60)
     .map((v) => {
       // las notas muy seguidas se achican antes que montarse
-      const natural = Math.max(geo.caja * 0.86, g.measureText(v.nota.traste).width + geo.caja * 0.27);
+      const natural = Math.max(geo.caja * 0.86, g.measureText(rotulo(v.nota)).width + geo.caja * 0.27);
       const escala = Math.min(1, Math.max(0.62, (v.hueco - 1) / natural));
       return Object.assign(v, { escala, ancho: natural * escala });
     });
@@ -325,7 +329,7 @@ function dibujarNumero(g, { nota, x, y, ancho, escala, suena }, geo, elegida, pr
   g.font = letra(700, caja * 0.82 * escala);
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(escrito || nota.traste, x, y + 1);
+  g.fillText(escrito || rotulo(nota), x, y + 1);
   g.textBaseline = "alphabetic";
 }
 
@@ -428,7 +432,7 @@ export function lugarEn(canvas, tab, vista, x, y) {
 
 /** `eleccion`: la nota que se corrige con los `lugares` donde suena igual o, para poner una, la `cuerda` en que va.
  *  `posicion`: la que se improvisa. */
-export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esperadas, destello }) {
+export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esperadas, destello, ver, deMemoria }) {
   const { g, ancho, alto } = lienzo(canvas);
   const improvisa = posicion && !eleccion;
   const geo = geometriaMastil(canvas, tab, rangoALaVista(tab, { eleccion, posicion }));
@@ -485,6 +489,7 @@ export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esper
     g.globalAlpha = 1;
   }
   const suena = marcadas(t, esperadas);
+  if (tab.grados) return dibujarEscala(g, tab, geo, t, { posicion, circulo, suena, ver, deMemoria, esperando: Boolean(esperadas) });
   if (improvisa) return dibujarPosicion(g, tab, geo, t, { posicion, bucle, circulo, suena });
 
   // la que suena y los cuatro ataques que vienen, cada vez más tenues
@@ -506,6 +511,31 @@ export function dibujarMastil(canvas, tab, t, { eleccion, posicion, bucle, esper
       ? { relleno: MASTIL.suena, texto: MASTIL.sobreSuena }
       : { relleno: color.palisandro, borde: color.hueso, texto: color.hueso });
     g.globalAlpha = 1;
+  }
+}
+
+/** Lo que se estudia, en todo el mástil: las otras posiciones quedan tenues. De memoria solo se ven las raíces y lo que
+ *  suena, y esperando que la toquen ni eso. `ver`: "nombre" o "grado". */
+function dibujarEscala(g, tab, geo, t, { posicion: { desde, hasta }, circulo, suena, ver, deMemoria, esperando }) {
+  const lugar = (cuerda, traste) => tab.grados[(tab.afinacion.cuerdas[cuerda] + traste) % 12];
+  for (let cuerda = 0; cuerda < tab.cuerdas.length; cuerda++) {
+    for (let traste = geo.desde === 0 ? 0 : geo.desde + 1; traste <= geo.hasta; traste++) {
+      const que = lugar(cuerda, traste);
+      const raiz = que?.grado === "1";
+      if (!que || (deMemoria && !raiz)) continue;
+      g.globalAlpha = traste >= desde && traste <= hasta ? 1 : 0.28;
+      circulo(cuerda, traste, que.del_acorde
+        ? { relleno: color.hueso, texto: color.palisandro, cuadrado: raiz, dice: que[ver] }
+        : { relleno: color.palisandro, borde: color.hueso, texto: color.hueso, dice: que[ver] });
+    }
+  }
+  g.globalAlpha = 1;
+  if (deMemoria && esperando) return;
+  const viene = tab.notas.find((n) => n.ini > t + 0.02 && n.ini < t + 1.5 && !suena(n));
+  if (viene && !deMemoria && !esperando) aro(g, geo, viene.cuerda, viene.traste, MASTIL.suena);
+  for (const { cuerda, traste } of tab.notas.filter(suena)) {
+    const que = lugar(cuerda, traste);
+    circulo(cuerda, traste, { relleno: MASTIL.suena, texto: MASTIL.sobreSuena, cuadrado: que.grado === "1", dice: que[ver] });
   }
 }
 

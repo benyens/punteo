@@ -29,7 +29,7 @@ fn main() -> anyhow::Result<()> {
     let resumen = escuchar(&pistas)?;
     let cancion = Cancion::nueva(Instrumento::Guitarra, pistas.guitarra, resumen);
     let escuchar = reloj.elapsed().as_secs_f64();
-    let analisis = cancion.transcribir(Tramo { desde: args[2].parse()?, hasta: args[3].parse()? });
+    let analisis = cancion.transcribir(Tramo { desde: args[2].parse()?, hasta: args[3].parse()? }, None);
     let transcribir = reloj.elapsed().as_secs_f64() - escuchar;
     let tab = corregir(&analisis, &[]);
     if let Some(salida) = args.get(4) {

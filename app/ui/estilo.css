@@ -66,6 +66,7 @@ canvas { display: block; width: 100%; border-radius: var(--redondo); touch-actio
 #soltar h1 { font-size: 2.1rem; }
 #soltar p { color: var(--suave); }
 #novedad { position: absolute; top: 1.6rem; right: 1.75rem; display: flex; gap: .75rem; align-items: center; min-height: 2.5rem; font-variant-numeric: tabular-nums; }
+#partir { display: flex; flex-wrap: wrap; gap: .75rem; }
 #cuerdas { position: absolute; inset: 0; height: 100%; }
 #lista { list-style: none; padding: 0; margin-top: .6rem; border-top: 1.5px solid var(--linea); }
 #anteriores header { display: flex; justify-content: space-between; align-items: baseline; }
@@ -101,6 +102,14 @@ header { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center;
 #quien .selector:has(:disabled) svg { display: none; }
 #afinar { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; font-size: .95rem; }
 #motivo { max-width: 24rem; }
+#escribir { width: 27rem; }
+/* sin el alto, WebKit la estira a toda la ventana */
+#escribir:popover-open { display: grid; gap: .6rem; height: max-content; align-content: start; }
+#escribir div { display: flex; flex-wrap: wrap; gap: .5rem; }
+#escribir #usar { margin-left: auto; }
+#entendidas { min-height: 2.8em; color: var(--suave); font-variant-numeric: tabular-nums; }
+#entendidas strong { color: var(--tinta); }
+input[type=text] { font: 600 1.1rem/1 Archivo, system-ui, sans-serif; color: var(--tinta); background: var(--fondo); border: 1.5px solid var(--linea); border-radius: var(--redondo); min-height: 2.75rem; padding: 0 .8rem; -webkit-user-select: text; user-select: text; cursor: text; }
 
 #franja { display: grid; grid-template-columns: 1fr auto; gap: .75rem 1rem; align-items: center; align-content: start; }
 #cinta { position: relative; grid-column: 1 / -1; height: 3.5rem; }
@@ -142,14 +151,20 @@ header { display: flex; flex-wrap: wrap; gap: .6rem .75rem; align-items: center;
 #melodia { height: 3.25rem; background: var(--placa); cursor: crosshair; }
 
 /* improvisar */
-[data-modo=solo] .improvisar, [data-modo=improvisar] :is(#melodia, .solo) { display: none !important; }
+[data-modo=solo] :is(.improvisar, .escalas, .posicion),
+[data-modo=improvisar] :is(.solo, .escalas, #melodia),
+[data-modo=escalas] :is(.solo, .improvisar, #melodia, #franja, #modo, #quien, #porque, #otra) { display: none !important; }
 [data-modo=improvisar] #mastil { height: clamp(8rem, 24vh, 17rem); }
 /* arriba van los nombres de los acordes */
-[data-modo=improvisar] #esquina { top: auto; bottom: .4rem; }
+:is([data-modo=improvisar], [data-modo=escalas]) #esquina { top: auto; bottom: .4rem; }
 #caja { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
 #caja .grupo button { padding: 0 .5rem; }
 #trastes, #traste { display: grid; place-items: center; min-width: 9rem; margin-left: -1.5px; border-block: 1.5px solid var(--linea); font-weight: 600; font-variant-numeric: tabular-nums; }
 #traste { min-width: 2.6rem; font-size: 1.05rem; }
+#ejercicio { display: flex; gap: .5rem; align-items: center; font-size: .95rem; }
+#ejercicio .grupo { margin-left: .5rem; }
+[data-modo=escalas] #mastil { height: clamp(9rem, 28vh, 20rem); cursor: pointer; }
+#trabajo[data-modo=escalas]:has(#practica:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
 #escala { display: flex; gap: .5rem; align-items: center; font-size: .95rem; }
 #leyenda { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-left: auto; padding: 0; list-style: none; color: var(--suave); font-size: .9rem; }
 #leyenda li { display: flex; gap: .35rem; align-items: center; }
@@ -183,7 +198,7 @@ dd { margin: 0; }
 
 @media (max-width: 1279px) {
   #afinacion { max-width: 14rem; text-overflow: ellipsis; }
-  #afinar label, :is(#repetir, #ritmo) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #afinar > label, :is(#repetir, #ritmo) span, #escala > span, #ejercicio label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #repetir { padding: 0 .6rem; }
 }
 
@@ -207,6 +222,7 @@ dd { margin: 0; }
   #trabajo:has(#practica:not([hidden])) #cinta { height: 2.6rem; }
   #melodia { height: 2.6rem; }
   [data-modo=improvisar] #mastil { height: 8rem; }
+  [data-modo=escalas] #mastil { height: 10rem; }
   h1 { font-size: 1.35rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

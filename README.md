@@ -1,6 +1,6 @@
 # Punteo
 
-App para Mac y Windows que saca la tab de un solo desde un mp3. Separa los instrumentos, deduce la afinación, transcribe con bends, ligados y acordes, y deja practicar encima con cámara lenta. También pasa a guitarra un solo de saxo, trompeta, clarinete, piano o voz. Si la canción no tiene solo, ayuda a improvisar uno. Todo corre en el computador.
+App para Mac y Windows que saca la tab de un solo desde un mp3. Separa los instrumentos, deduce la afinación, transcribe con bends, ligados y acordes, y deja practicar encima con cámara lenta. También pasa a guitarra un solo de saxo, trompeta, clarinete, piano o voz. Si la canción no tiene solo, ayuda a improvisar uno, y sin canción sirve para aprender escalas. Todo corre en el computador.
 
 ## Instalar
 
@@ -33,13 +33,19 @@ De cada canción se guarda tu archivo y, en FLAC, los instrumentos que suenan: e
 1. Suelta la canción en la ventana. Se separa entera, una sola vez.
 2. Elige uno de los solos que encontró, o arrastra sobre la canción para marcar el tramo. Con **Escuchar** la oyes antes de decidir.
 3. Toca encima. Arrastra sobre la melodía de abajo para repetir un pedazo y agarra sus orillas para ajustarlo. **Acelerar** sube la velocidad 5% en cada vuelta. **Dejar de repetir**, `Esc` o un toque fuera del pedazo lo sueltan. La guitarra se puede dejar normal, baja (para seguirla mientras tocas), apagada o sola. En **Tab**, en su lugar suena una guitarra que toca lo que está escrito: sirve para oír qué entendió la app. El **metrónomo** sigue el pulso de la canción a cualquier velocidad, con acento donde parte el compás.
-4. Corrige lo que oyó mal:
+4. Corrige lo que oyó mal. Cada nota suena al elegirla o cambiarla:
    - Toca una nota y el mástil muestra dónde más se puede hacer. Toca ahí para cambiarla de cuerda; el resto de la digitación se acomoda.
    - Escribe otro traste, usa **−** y **+**, o toca cualquier otro lugar del mástil para cambiar la nota.
    - Arrástrala para moverla en el tiempo o de cuerda, y agárrala de su orilla para alargarla. Se pega a los cuartos de beat y a las otras notas.
    - Toca una cuerda donde no hay nada y escribe el traste, o tócalo en el mástil, para agregar una nota.
    - Desde que escribes a mano, las demás se quedan donde están. Si pones una encima de otra, la reemplaza.
 5. **Exportar** escribe Guitar Pro (`.gp5`), MIDI o texto.
+
+### Afinaciones
+
+La lista trae las más usadas, de 6 a 8 cuerdas. Con **Escribir otra…** pones la tuya, de la cuerda más grave a la más aguda: `DADGBE`, `E A E A D F#` o, con octavas, `E1 A1 E2`. Queda en la lista para otras canciones.
+
+Si es más grave que la que se dedujo, el solo se escucha de nuevo para encontrar las notas que antes no podían ser de la guitarra, salvo que ya lo hayas corregido a mano. Lo más grave que se alcanza a oír es F#1. Guitar Pro llega hasta 7 cuerdas; con 8, exporta en MIDI o en texto.
 
 ### Solos de otros instrumentos
 
@@ -61,6 +67,15 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 - **Dame una frase** inventa cuatro compases en esa posición, o los que estés repitiendo (hasta ocho), y los toca con la canción. El ritmo y el dibujo salen de lo que cantan o tocan en ella; las notas, de la escala y los acordes. **Otra frase** prueba de nuevo.
 - Toca un acorde que no sea para corregirlo, ahí o en toda la canción. La escala se cambia abajo del mástil, y las notas de la frase se corrigen y se exportan igual que las de un solo.
 
+### Escalas
+
+**Practicar escalas**, en el inicio, no necesita canción. Se elige la raíz, una escala o un arpegio, y la posición.
+
+- El mástil la muestra entera, con las otras posiciones más tenues. La raíz va cuadrada y lo relleno es del acorde. Cada nota dice su nombre o su grado, contando desde la raíz, y suena al tocarla.
+- El ejercicio sale en tab: subir y bajar, en terceras, de a tres o de a cuatro. Suena sobre dos acordes que hacen notar el color de la escala, con metrónomo; la velocidad es el tempo. Con **Solo los acordes** queda el fondo para improvisar.
+- **De memoria** pide grados al azar, uno por cuerda, y el mástil los muestra recién cuando suenan. Con **Nota a nota** espera a que los encuentres.
+- **Exportar** lleva el ejercicio a Guitar Pro, MIDI o texto.
+
 | Tecla | Hace |
 |---|---|
 | Espacio | tocar y pausar |
@@ -76,8 +91,8 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 | G | bajar, apagar o dejar solo el instrumento, u oír la tab |
 | M | metrónomo |
 | N | nota a nota |
-| F | al improvisar, otra frase |
-| , . | al improvisar, bajar o subir de posición |
+| F | al improvisar, otra frase; de memoria, otras notas |
+| , . | al improvisar o con escalas, bajar o subir de posición |
 
 ## Por dentro
 
@@ -85,9 +100,10 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 separador   separar(audio) -> seis pistas            C++ y GPU: Metal en Mac, Vulkan en Windows
 nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes, escala, quién lleva los solos
             Cancion::nueva(instrumento, pista, resumen)
-            cancion.transcribir(tramo) -> Analisis   las notas; no se modifica nunca
+            cancion.transcribir(tramo, afinacion)    las notas, un Analisis; no se modifica nunca
             corregir(analisis, cambios) -> Tab       cuerda y traste, con tus cambios
             inventar(pedido) -> Analisis             una frase; con la misma semilla, siempre la misma
+            estudio.leccion(afinacion, posicion)     un ejercicio de una escala, con sus acordes de fondo
             sonar(notas)                             para oír lo que está escrito
             exportar(tab, formato)
             Oyente::esperar(notas), oir(bloque)      ¿sonó lo que tenía que sonar?

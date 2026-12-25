@@ -1,4 +1,4 @@
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use guitarpro::model::legacy::beat::{Beat, Voice};
 use guitarpro::model::legacy::effects::{BendEffect, BendPoint};
 use guitarpro::model::legacy::enums::{BeatStatus, BendType, NoteType, SlideType};
@@ -55,6 +55,7 @@ struct Escrita<'a> {
 
 pub fn escribir(tab: &Tab, titulo: &str) -> anyhow::Result<Vec<u8>> {
     let cuerdas = tab.afinacion.cuerdas.len();
+    ensure!(cuerdas <= 7, "Este formato de Guitar Pro llega hasta 7 cuerdas. Expórtala en MIDI o en texto.");
     let mut pista = Track {
         name: "Guitarra solista".into(),
         strings: tab.afinacion.cuerdas.iter().rev().zip(1..).map(|(altura, numero)| (numero, *altura as i8)).collect(),
