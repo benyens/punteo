@@ -21,6 +21,8 @@ if (-not $boton) {
 }
 $boton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 'Apretado'
+function Ver { $ventana.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique }
+foreach ($i in 1..12) { Start-Sleep 3; "--- $($i*3) s"; try { (Ver | Select-Object -First 12) -join ' | ' } catch { "$_" }; Get-ChildItem "$env:APPDATA\io.github.benyens.punteo" -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length)" }; Get-Process | Where-Object { $_.Name -match 'punteo|nsis|Au_' } | ForEach-Object { "$($_.Id) $($_.Name)" } }
 
 foreach ($i in 1..60) {
   Start-Sleep 2
