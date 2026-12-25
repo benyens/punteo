@@ -16,14 +16,14 @@ use std::time::Duration;
 use anyhow::Context;
 use nucleo::{
     Acorde, Afinacion, Analisis, Cambio, Cancion, Confianza, Escala, Formato, Grado, Instrumento, Nota, NotaTab, Papel,
-    Pistas, Posicion, Pulso, Resumen, Tab, Tramo, afinacion_escrita, corregir, escuchar, exportar, nombres, papeles,
-    posiciones, sonar,
+    Pistas, Posicion, Pulso, Resumen, Riff, Tab, Tramo, afinacion_escrita, corregir, escuchar, exportar, nombres,
+    papeles, posiciones, sonar,
 };
 use separador::Avance;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
-use biblioteca::{Audios, Biblioteca, Carpeta, Guardada, Sesion};
+use biblioteca::{Audios, Biblioteca, Carpeta, Guardada, RiffGuardado, Sesion};
 use en_vivo::{EnVivo, Entrada, Practica};
 use estudio::{Ejercicio, Pedido, con_metronomo as agregar_metronomo};
 use improvisacion::{Accion, Idea, Improvisacion};
@@ -34,13 +34,29 @@ struct Abierta {
     carpeta: Carpeta,
     audios: Audios,
     cancion: Cancion,
+    /// La del solo.
     sesion: Option<Sesion>,
+    /// `None` mientras no se busquen.
+    riffs: Option<Vec<RiffGuardado>>,
     improvisacion: Option<Improvisacion>,
 }
 
 impl Abierta {
-    fn tab(&self) -> Option<Tab> {
-        self.sesion.as_ref().map(|s| corregir(&s.analisis, &s.cambios))
+    /// La de ese riff o, sin `riff`, la del solo.
+    fn sesion(&self, riff: Option<usize>) -> Option<&Sesion> {
+        match riff {
+            Some(cual) => self.riffs.as_ref()?.get(cual).map(|r| &r.sesion),
+            None => self.sesion.as_ref(),
+        }
+    }
+
+    fn tab(&self, riff: Option<usize>) -> Option<Tab> {
+        self.sesion(riff).map(|s| corregir(&s.analisis, &s.cambios))
+    }
+
+    /// La afinación que elegiste a mano en el solo, si elegiste una: vale para toda la canción.
+    fn afinacion_elegida(&self) -> Option<Afinacion> {
+        self.tab(None).map(|tab| tab.afinacion).filter(|afinacion| afinacion.confianza == Confianza::Manual)
     }
 }
 
@@ -90,6 +106,14 @@ struct VistaCancion {
     sin: PathBuf,
     tab: Option<VistaTab>,
     improvisada: bool,
+    /// Si ya se le buscaron y tiene.
+    con_riffs: bool,
+}
+
+#[derive(Serialize)]
+struct VistaRiff {
+    veces: Vec<Tramo>,
+    tab: VistaTab,
 }
 
 #[derive(Serialize)]
@@ -195,6 +219,7 @@ impl VistaCancion {
             sin: a.audios.sin(),
             tab: a.sesion.as_ref().map(VistaTab::de),
             improvisada: a.improvisacion.is_some(),
+            con_riffs: a.riffs.as_ref().is_some_and(|riffs| !riffs.is_empty()),
         }
     }
 }
@@ -301,7 +326,8 @@ fn retomar(carpeta: &Carpeta, instrumento: Option<Instrumento>) -> Option<Abiert
         // si no se puede guardar, se oye otra vez la próxima
         let _ = carpeta.guardar_sesion(sesion);
     }
-    Some(Abierta { titulo, cancion, sesion, improvisacion: carpeta.improvisacion(), audios, carpeta: carpeta.clone() })
+    let (riffs, improvisacion) = (carpeta.riffs(), carpeta.improvisacion());
+    Some(Abierta { titulo, cancion, sesion, riffs, improvisacion, audios, carpeta: carpeta.clone() })
 }
 
 fn separar_y_escuchar(
@@ -363,22 +389,58 @@ fn cancelar(estado: State<Estado>) {
 #[tauri::command(async)]
 fn transcribir(estado: State<Estado>, tramo: Tramo) -> Respuesta<VistaTab> {
     con_la_abierta(&estado, |a| {
-        // si ya dijiste en qué afinación está, vale para toda la canción
-        let elegida = a.tab().map(|tab| tab.afinacion).filter(|afinacion| afinacion.confianza == Confianza::Manual);
+        let elegida = a.afinacion_elegida();
         a.sesion = Some(Sesion { analisis: a.cancion.transcribir(tramo, elegida.as_ref()), cambios: Vec::new() });
-        guardar(a)
+        guardar(a, None)
+    })
+}
+
+/// Los riffs de la guitarra. La primera vez los busca, y demora.
+#[tauri::command(async)]
+fn riffs(estado: State<Estado>) -> Respuesta<Vec<VistaRiff>> {
+    con_la_abierta(&estado, |a| {
+        anyhow::ensure!(a.cancion.instrumento() == Instrumento::Guitarra, "Los riffs se buscan solo en la guitarra.");
+        let sirven = a.riffs.as_ref().is_some_and(|riffs| {
+            riffs.iter().all(|r| !r.sesion.analisis.saldria_mejor()) || riffs.iter().any(|r| !r.sesion.sin_corregir())
+        });
+        if !sirven {
+            let hallados = a.cancion.riffs(a.afinacion_elegida().as_ref()).into_iter();
+            let nuevos: Vec<_> = hallados
+                .map(|Riff { veces, analisis }| RiffGuardado {
+                    veces,
+                    sesion: Sesion { analisis, cambios: Vec::new() },
+                })
+                .collect();
+            a.carpeta.guardar_riffs(&nuevos).context("No se pudieron guardar los riffs")?;
+            a.riffs = Some(nuevos);
+        }
+        let vista = |r: &RiffGuardado| VistaRiff { veces: r.veces.clone(), tab: VistaTab::de(&r.sesion) };
+        Ok(a.riffs.iter().flatten().map(vista).collect())
     })
 }
 
 #[tauri::command(async)]
-fn cambiar(estado: State<Estado>, cambio: Cambio) -> Respuesta<VistaTab> {
+fn cambiar(estado: State<Estado>, riff: Option<usize>, cambio: Cambio) -> Respuesta<VistaTab> {
     con_la_abierta(&estado, |a| {
-        if let Some(sesion) = &mut a.sesion {
-            sesion.cambios.push(cambio);
+        for sesion in a_cuales(&mut a.sesion, &mut a.riffs, riff, Some(&cambio)) {
+            sesion.cambios.push(cambio.clone());
             oir_mas_abajo(&a.cancion, sesion);
         }
-        guardar(a)
+        guardar(a, riff)
     })
+}
+
+/// Las sesiones que toca un cambio: la que está a la vista, y si es la afinación de un riff, las de todos.
+fn a_cuales<'a>(
+    solo: &'a mut Option<Sesion>,
+    riffs: &'a mut Option<Vec<RiffGuardado>>,
+    riff: Option<usize>,
+    cambio: Option<&Cambio>,
+) -> Vec<&'a mut Sesion> {
+    let Some(cual) = riff else { return solo.iter_mut().collect() };
+    let a_todos = matches!(cambio, Some(Cambio::Afinar { .. }));
+    let de_los_riffs = riffs.iter_mut().flatten().enumerate();
+    de_los_riffs.filter(|(i, _)| a_todos || *i == cual).map(|(_, r)| &mut r.sesion).collect()
 }
 
 /// Con una afinación más grave que la que se dedujo, aparecen notas que antes no podían ser de la guitarra. Se oye el
@@ -407,26 +469,30 @@ fn conservar(estado: State<Estado>) -> Respuesta<VistaTab> {
         if let Some(sesion) = &mut a.sesion {
             sesion.analisis.oido = nucleo::OIDO;
         }
-        guardar(a)
+        guardar(a, None)
     })
 }
 
 #[tauri::command]
-fn deshacer(estado: State<Estado>) -> Respuesta<VistaTab> {
+fn deshacer(estado: State<Estado>, riff: Option<usize>) -> Respuesta<VistaTab> {
     con_la_abierta(&estado, |a| {
-        if let Some(sesion) = &mut a.sesion {
-            sesion.cambios.pop();
+        let ultimo = a.sesion(riff).and_then(|s| s.cambios.last().cloned());
+        for sesion in a_cuales(&mut a.sesion, &mut a.riffs, riff, ultimo.as_ref()) {
+            // si es la afinación de todos los riffs, no toca a los que ya se corrigieron después
+            if sesion.cambios.last() == ultimo.as_ref() {
+                sesion.cambios.pop();
+            }
         }
-        guardar(a)
+        guardar(a, riff)
     })
 }
 
 /// La canción sin el instrumento y, en su lugar, lo que dice la tab.
 #[tauri::command(async)]
-fn tocar_tab(estado: State<Estado>) -> Respuesta<PathBuf> {
+fn tocar_tab(estado: State<Estado>, riff: Option<usize>) -> Respuesta<PathBuf> {
     con_la_abierta(&estado, |a| {
-        let Analisis { tramo, cents, .. } = a.sesion.as_ref().context(SIN_TRAMO)?.analisis;
-        let oidas: Vec<_> = a.tab().into_iter().flat_map(|tab| tab.notas).map(|n| n.oida).collect();
+        let Analisis { tramo, cents, .. } = a.sesion(riff).context(SIN_TRAMO)?.analisis;
+        let oidas: Vec<_> = a.tab(riff).into_iter().flat_map(|tab| tab.notas).map(|n| n.oida).collect();
         a.audios.con_guitarra("tab", &oidas, cents, tramo)
     })
 }
@@ -435,7 +501,7 @@ fn tocar_tab(estado: State<Estado>) -> Respuesta<PathBuf> {
 fn improvisar(estado: State<Estado>, accion: Accion) -> Respuesta<VistaImprovisacion> {
     con_la_abierta(&estado, |a| {
         let mut resumen = a.cancion.resumen().clone();
-        if let Some(tab) = a.tab() {
+        if let Some(tab) = a.tab(None) {
             resumen.afinacion = tab.afinacion;
         }
         let solo_mirar = matches!(accion, Accion::Abrir);
@@ -564,13 +630,14 @@ fn dejar_de_practicar(estado: State<Estado>) {
 #[serde(rename_all = "lowercase")]
 enum Hoja {
     Solo,
+    Riffs,
     Improvisar,
     Escalas,
 }
 
 /// Escribe la tab en `ruta`; el formato sale de la extensión.
 #[tauri::command]
-fn exportar_a(estado: State<Estado>, hoja: Hoja, ruta: PathBuf) -> Respuesta<()> {
+fn exportar_a(estado: State<Estado>, hoja: Hoja, riff: Option<usize>, ruta: PathBuf) -> Respuesta<()> {
     let formato = match ruta.extension().and_then(|e| e.to_str()) {
         Some("gp5") => Formato::Gp5,
         Some("mid") => Formato::Midi,
@@ -582,7 +649,7 @@ fn exportar_a(estado: State<Estado>, hoja: Hoja, ruta: PathBuf) -> Respuesta<()>
         std::fs::write(&ruta, bytes).with_context(|| format!("No se pudo escribir {}", ruta.display()))
     };
     match hoja {
-        Hoja::Solo => con_la_abierta(&estado, |a| escribir(a.tab().as_ref(), &a.titulo)),
+        Hoja::Solo | Hoja::Riffs => con_la_abierta(&estado, |a| escribir(a.tab(riff).as_ref(), &a.titulo)),
         Hoja::Improvisar => {
             con_la_abierta(&estado, |a| escribir(a.improvisacion.as_ref().and_then(|i| i.tab()).as_ref(), &a.titulo))
         }
@@ -622,9 +689,13 @@ fn para_actualizar(app: &AppHandle) -> anyhow::Result<PathBuf> {
 
 const SIN_TRAMO: &str = "Primero elige un tramo.";
 
-fn guardar(a: &Abierta) -> anyhow::Result<VistaTab> {
-    let sesion = a.sesion.as_ref().context(SIN_TRAMO)?;
-    a.carpeta.guardar_sesion(sesion).context("No se pudieron guardar los cambios")?;
+fn guardar(a: &Abierta, riff: Option<usize>) -> anyhow::Result<VistaTab> {
+    let sesion = a.sesion(riff).context(SIN_TRAMO)?;
+    match (riff, &a.riffs) {
+        (Some(_), Some(riffs)) => a.carpeta.guardar_riffs(riffs),
+        _ => a.carpeta.guardar_sesion(sesion),
+    }
+    .context("No se pudieron guardar los cambios")?;
     Ok(VistaTab::de(sesion))
 }
 
@@ -649,6 +720,7 @@ fn main() {
             cambiar_instrumento,
             cancelar,
             transcribir,
+            riffs,
             cambiar,
             conservar,
             deshacer,

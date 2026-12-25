@@ -6,6 +6,7 @@
 //!                    resumen.json   lo que se sabe de la canción
 //!                    sesion.json  sesion_vientos.json  ...   de cada instrumento, el tramo elegido, su análisis y
 //!                                   tus cambios
+//!                    riffs.json     los riffs de la guitarra, cada uno con su análisis y tus cambios
 //!                    improvisacion.json   los acordes corregidos y la frase que estás practicando
 //!                    abierta_vientos/   lo que se escucha con ese instrumento elegido: se arma al abrirla y se
 //!                                   borra después, porque sin comprimir pesa diez veces más
@@ -41,6 +42,8 @@ pub struct Guardada {
     /// El último tramo que se sacó, si ya se eligió uno.
     pub tramo: Option<Tramo>,
     pub improvisada: bool,
+    /// Cuántos riffs se le sacaron.
+    pub riffs: usize,
     /// Los bytes que ocupa mientras está cerrada.
     pub peso: u64,
 }
@@ -57,6 +60,15 @@ impl Sesion {
     pub fn sin_corregir(&self) -> bool {
         self.cambios.iter().all(|c| matches!(c, Cambio::Afinar { .. }))
     }
+}
+
+/// Un riff y la sesión en que se practica.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RiffGuardado {
+    /// Dónde se toca, en orden.
+    pub veces: Vec<Tramo>,
+    #[serde(flatten)]
+    pub sesion: Sesion,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,7 +162,7 @@ impl Biblioteca {
             .filter_map(|carpeta| {
                 let (titulo, resumen) = carpeta.resumen()?;
                 let instrumento = carpeta.ultimo_instrumento(&resumen);
-                let usada = ["resumen.json", "improvisacion.json", &archivo_de_sesion(instrumento)]
+                let usada = ["resumen.json", "improvisacion.json", "riffs.json", &archivo_de_sesion(instrumento)]
                     .iter()
                     .filter_map(|nombre| carpeta.modificado(nombre))
                     .max()?;
@@ -159,10 +171,11 @@ impl Biblioteca {
                     None => (resumen.afinacion, None),
                 };
                 let improvisada = carpeta.improvisacion().is_some();
+                let riffs = carpeta.riffs().map_or(0, |riffs| riffs.len());
                 let id = carpeta.0.file_name()?.to_str()?.into();
                 let peso = carpeta.peso();
                 let afinacion = afinacion.nombre;
-                Some((usada, Guardada { id, titulo, afinacion, instrumento, tramo, improvisada, peso }))
+                Some((usada, Guardada { id, titulo, afinacion, instrumento, tramo, improvisada, riffs, peso }))
             })
             .collect();
         halladas.sort_by_key(|(usada, _)| std::cmp::Reverse(*usada));
@@ -288,7 +301,10 @@ impl Carpeta {
     pub fn ultimo_instrumento(&self, resumen: &Resumen) -> Instrumento {
         let instrumentos = || resumen.partes.iter().map(|p| p.instrumento);
         instrumentos()
-            .filter_map(|i| Some((self.modificado(&archivo_de_sesion(i))?, i)))
+            .filter_map(|i| {
+                let riffs = self.modificado("riffs.json").filter(|_| i == Instrumento::Guitarra);
+                Some((self.modificado(&archivo_de_sesion(i)).max(riffs)?, i))
+            })
             .max_by_key(|(cuando, _)| *cuando)
             .map(|(_, i)| i)
             .or(instrumentos().next())
@@ -297,6 +313,14 @@ impl Carpeta {
 
     fn modificado(&self, nombre: &str) -> Option<SystemTime> {
         fs::metadata(self.0.join(nombre)).and_then(|m| m.modified()).ok()
+    }
+
+    pub fn guardar_riffs(&self, riffs: &[RiffGuardado]) -> anyhow::Result<()> {
+        self.escribir("riffs.json", &riffs)
+    }
+
+    pub fn riffs(&self) -> Option<Vec<RiffGuardado>> {
+        self.leer("riffs.json")
     }
 
     pub fn guardar_improvisacion(&self, improvisacion: &Improvisacion) -> anyhow::Result<()> {
@@ -555,6 +579,7 @@ pub mod pruebas {
             instrumento: Instrumento::Vientos,
             tramo: None,
             improvisada: false,
+            riffs: 0,
             peso: carpeta.peso(),
         };
         assert_eq!(biblioteca.guardadas(), [recien]);
@@ -564,6 +589,18 @@ pub mod pruebas {
         let [con_solo] = biblioteca.guardadas().try_into().unwrap();
         assert_eq!((con_solo.instrumento, con_solo.tramo.unwrap().hasta), (Instrumento::Guitarra, 9.0));
         assert!(con_solo.afinacion.starts_with("Medio tono abajo"), "{}", con_solo.afinacion);
+    }
+
+    #[test]
+    fn los_riffs_quedan_con_sus_correcciones() {
+        let (_dir, biblioteca, carpeta) = con_una_cancion();
+        assert_eq!(carpeta.riffs(), None);
+        let sesion = Sesion { analisis: analisis(Instrumento::Guitarra), cambios: vec![Cambio::Borrar { nota: 0 }] };
+        let veces = vec![Tramo { desde: 1.0, hasta: 5.0 }, Tramo { desde: 9.0, hasta: 13.0 }];
+        let riffs = vec![RiffGuardado { veces, sesion }];
+        carpeta.guardar_riffs(&riffs).unwrap();
+        assert_eq!(carpeta.riffs(), Some(riffs));
+        assert_eq!(biblioteca.guardadas()[0].riffs, 1);
     }
 
     #[test]

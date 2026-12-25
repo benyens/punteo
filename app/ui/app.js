@@ -14,9 +14,11 @@ const reproductor = new Reproductor();
 const practica = new Practica(invoke, listen);
 const parlante = new Parlante(invoke);
 let cancion = null; // lo que devuelve `abrir`
-let modo = "solo"; // o "improvisar", o "escalas", que no necesita canción
+let modo = "solo"; // o "riffs", o "improvisar", o "escalas", que no necesita canción
 let solo = null; // la tab del solo, con los cambios aplicados
-let tab = null; // la tab a la vista: la del solo, o la de la canción entera con la frase que se improvisa
+let riffs = null; // los de la guitarra, cada uno con su tab; null mientras no se busquen
+let riff = 0; // cuál de ellos se practica
+let tab = null; // la tab a la vista: la del solo o de un riff, o la de la canción entera con la frase que se improvisa
 let elegida = null; // id de la nota que se está corrigiendo
 let arrastrada = null; // cómo va quedando esa nota mientras se arrastra
 let vacio = null; // { ini, cuerda } del lugar donde se va a poner una nota
@@ -92,14 +94,13 @@ async function listar() {
 }
 
 function filaDe(guardada) {
-  const { id, titulo, afinacion, instrumento, tramo, improvisada } = guardada;
+  const { id, titulo, afinacion, instrumento, tramo, improvisada, riffs } = guardada;
   const fila = document.createElement("li");
   const abrir = document.createElement("button");
   const detalle = document.createElement("span");
   const como = instrumento === "guitarra" ? sinNotas(afinacion) : INSTRUMENTOS[instrumento].nombre;
-  detalle.textContent = tramo
-    ? `${como}, solo en ${reloj(tramo.desde)}`
-    : improvisada ? `${sinNotas(afinacion)}, para improvisar` : "Falta elegir el solo";
+  const tiene = [tramo && `solo en ${reloj(tramo.desde)}`, riffs > 0 && plural(riffs, "riff"), !tramo && improvisada && "para improvisar"].filter(Boolean);
+  detalle.textContent = tiene.length ? [como, ...tiene].join(", ") : "Falta elegir el solo";
   abrir.append(titulo, detalle);
   abrir.onclick = async () => {
     $("lista").inert = true; // una a la vez
@@ -147,6 +148,9 @@ function espacio(bytes) {
   return megas < 1000 ? `${megas}\u00a0MB` : `${(megas / 1000).toLocaleString("es-CL", { maximumFractionDigits: 1 })}\u00a0GB`;
 }
 
+const PLURAL = { vez: "veces", "compás": "compases", riff: "riffs" };
+const plural = (cuantos, que) => `${cuantos} ${cuantos === 1 ? que : PLURAL[que]}`;
+
 /** "Medio tono abajo (Eb Ab Db Gb Bb Eb)" queda en "Medio tono abajo". */
 const sinNotas = (afinacion) => afinacion.split(" (")[0];
 
@@ -167,6 +171,7 @@ function mostrarInstrumentos() {
   $("instrumento").value = cancion.instrumento;
   $("instrumento").disabled = cancion.resumen.partes.length === 1;
   $("de-quien").textContent = cancion.instrumento === "vientos" ? "Vientos" : INSTRUMENTOS[cancion.instrumento].nombre;
+  $("modo").querySelector("[data-modo=riffs]").hidden = cancion.instrumento !== "guitarra";
 }
 
 async function cambiarInstrumento(instrumento) {
@@ -222,12 +227,15 @@ async function abrir(ruta) {
 function abrirVista(vista) {
   cancion = vista;
   solo = vista.tab;
+  riffs = null;
+  riff = 0;
   porSacar = null;
   $("titulo").textContent = $("titulo").title = vista.titulo;
   mostrarInstrumentos();
   mostrar("trabajo");
   verSolo();
-  if (!solo && vista.improvisada) verImprovisar();
+  if (!solo && vista.con_riffs) verRiffs();
+  else if (!solo && vista.improvisada) verImprovisar();
 }
 
 async function elegirArchivo() {
@@ -284,12 +292,13 @@ function verSolo() {
 function recibirTab(nueva, otroTramo) {
   tab = nueva && { ...nueva, cuerdas: nueva.afinacion.cuerdas.map(nombreDeNota) };
   if (modo === "solo") solo = nueva;
+  if (modo === "riffs" && nueva) riffs[riff].tab = nueva;
   if (tab && !tab.notas.some((n) => n.id === elegida)) elegida = null;
   if (vacio && !editable()) vacio = null;
   arrastrada = null;
   $("practica").hidden = !tab;
   // lo de otro instrumento sale en afinación estándar
-  const deLaCancion = cancion.instrumento === "guitarra" || modo === "improvisar" ? cancion.resumen.afinacion : { clave: "estandar" };
+  const deLaCancion = cancion.instrumento === "guitarra" || !conTramo() ? cancion.resumen.afinacion : { clave: "estandar" };
   const { afinacion, cents } = tab ?? { afinacion: deLaCancion, cents: cancion.resumen.cents };
   mostrarAfinacion(afinacion);
   $("afinacion").disabled = !tab;
@@ -301,7 +310,7 @@ function recibirTab(nueva, otroTramo) {
     // sin tab todavía, se puede escuchar la canción entera para encontrar el solo
     reproductor.abrir(tab?.tramo ?? { desde: 0, hasta: cancion.dur });
     ponerBucle(null);
-    if (modo === "solo") escuchar("cancion");
+    if (conTramo()) escuchar("cancion");
   } else if (pista === "tab") escuchar(hay("tab") ? "tab" : "cancion"); // con lo recién corregido
   mostrarEditor();
   mostrarAyuda();
@@ -334,13 +343,28 @@ function zoomDeAcordes() {
   return Math.max(60, Math.min(150, (0.7 * $("tab").clientWidth) / (hasta - desde)));
 }
 
-const pedirTab = (orden, argumentos) => intentar(async () => recibirTab(await invoke(orden, argumentos), false));
-const cambiar = (cambio) => (modo === "solo" ? pedirTab("cambiar", { cambio }) : improvisar({ tipo: "ajustar", ajuste: cambio }));
-const deshacer = () => (modo === "solo" ? pedirTab("deshacer") : improvisar({ tipo: "deshacer" }));
+/** Si la tab es la de un tramo de la canción: el solo o un riff. */
+const conTramo = () => modo === "solo" || modo === "riffs";
+const cualRiff = () => (modo === "riffs" ? riff : null);
+const pedirTab = (orden, argumentos) => intentar(async () => recibirTab(await invoke(orden, { riff: cualRiff(), ...argumentos }), false));
+const cambiar = (cambio) => (conTramo() ? pedirTab("cambiar", { cambio }) : improvisar({ tipo: "ajustar", ajuste: cambio }));
 
-function afinar(clave) {
+async function deshacer() {
+  if (!conTramo()) return improvisar({ tipo: "deshacer" });
+  await pedirTab("deshacer");
+  await ponerAlDia();
+}
+
+async function afinar(clave) {
   if (modo === "escalas") return estudiar({ afinacion: clave });
-  return modo === "solo" ? cambiar({ tipo: "afinar", clave }) : improvisar({ tipo: "afinar", clave });
+  if (!conTramo()) return improvisar({ tipo: "afinar", clave });
+  await cambiar({ tipo: "afinar", clave });
+  await ponerAlDia();
+}
+
+/** La afinación es una sola para todos los riffs: al cambiarla en uno, cambian los demás. */
+async function ponerAlDia() {
+  if (modo === "riffs") await intentar(async () => (riffs = await invoke("riffs")));
 }
 
 async function sacar(tramo) {
@@ -356,6 +380,7 @@ async function sacar(tramo) {
 }
 
 function mostrarAyuda() {
+  if (modo === "riffs") return mostrarRiffs();
   if (modo !== "solo") {
     $("cancion").title = "Toca para ir a esa parte, arrastra para repetir un pedazo";
     $("ayuda-cancion").hidden = $("opciones").hidden = true;
@@ -374,7 +399,7 @@ function mostrarAyuda() {
       : tab
         ? "No encontré notas en ese tramo. Arrastra para elegir otro."
         : [
-            `No distinguí un solo claro de ${deQuien()}. Arrastra sobre la canción para marcar el tramo, o pasa a Improvisar.`,
+            `No distinguí un solo claro de ${deQuien()}. Arrastra sobre la canción para marcar el tramo, o pasa a ${cancion.instrumento === "guitarra" ? "Riffs o a " : ""}Improvisar.`,
             `Encontré un solo de ${deQuien()}. Si buscabas otro, arrastra sobre la canción para marcarlo.`,
           ][solos.length] ?? `Encontré ${solos.length} solos de ${deQuien()}. Elige uno, o arrastra sobre la canción para marcar otro tramo.`;
   $("ayuda-cancion").hidden = !$("ayuda-cancion").textContent;
@@ -390,6 +415,63 @@ function mostrarAyuda() {
       boton.textContent = solos.length === 1 ? `Sacar el solo ${cual}` : `Sacar ${cual}`;
       boton.classList.toggle("principal", solos.length === 1);
       boton.onclick = () => sacar(solo);
+      return boton;
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- riffs
+
+const letraDe = (cual) => String.fromCharCode(65 + cual);
+
+async function verRiffs() {
+  const suya = cancion;
+  ponerModo("riffs");
+  if (!riffs) {
+    recibirTab(null, true);
+    const hallados = await intentar(() => invoke("riffs"));
+    if (cancion !== suya) return;
+    if (!hallados) return modo === "riffs" && verSolo();
+    riffs = hallados;
+    if (modo !== "riffs") return;
+  }
+  if (riffs.length) practicarRiff(riff);
+  else mostrarAyuda();
+}
+
+function practicarRiff(cual) {
+  const seguia = reproductor.sonando;
+  practica.terminar();
+  soltar();
+  riff = cual;
+  recibirTab(riffs[riff].tab, true);
+  ponerBucle({ desde: 0, hasta: reproductor.dur });
+  if (seguia) intentar(() => reproductor.tocar());
+}
+
+const cambiarDeRiff = (pasos) => riffs?.[riff + pasos] && practicarRiff(riff + pasos);
+
+/** Un botón por riff. El mapa muestra dónde va cada uno. */
+function mostrarRiffs() {
+  $("cancion").title = riffs?.length ? "Toca un riff para practicarlo" : "";
+  $("ayuda-cancion").textContent = !riffs
+    ? "Buscando los riffs de la guitarra. Se hace una sola vez."
+    : riffs.length ? "" : "No encontré pedazos de guitarra que se repitan en esta canción.";
+  $("ayuda-cancion").hidden = !$("ayuda-cancion").textContent;
+  $("opciones").hidden = !riffs?.length;
+  $("solos").hidden = false;
+  for (const id of ["sacar", "de-nuevo", "conservar", "oir"]) $(id).hidden = true;
+  $("solos").replaceChildren(
+    ...(riffs ?? []).map(({ veces, tab }, i) => {
+      const boton = document.createElement("button");
+      const [letra, cuantas] = [document.createElement("strong"), document.createElement("span")];
+      letra.textContent = letraDe(i);
+      cuantas.textContent = plural(veces.length, "vez");
+      boton.append(letra, cuantas);
+      boton.title = `${plural(tab.pulso.unos.length, "compás")}, desde ${reloj(veces[0].desde)}`;
+      boton.setAttribute("aria-pressed", i === riff);
+      boton.setAttribute("aria-label", `Riff ${letraDe(i)}, ${cuantas.textContent}`);
+      boton.onclick = () => practicarRiff(i);
       return boton;
     }),
   );
@@ -651,7 +733,7 @@ function mostrarEditor() {
   const nota = notaElegida();
   const frase = tab?.frase;
   // en las escalas se repite siempre, así que solo se avisa si es un pedazo
-  const entero = modo === "escalas" && reproductor.bucle?.hasta - reproductor.bucle?.desde > reproductor.dur - 0.1;
+  const entero = ["escalas", "riffs"].includes(modo) && reproductor.bucle?.hasta - reproductor.bucle?.desde > reproductor.dur - 0.1;
   const repite = tab && !nota && !vacio && acorde === null && !entero && reproductor.bucle;
   $("oido").hidden = !practica.activa;
   $("practicar").hidden = !tab?.notas.length || Boolean(nota) || acorde !== null;
@@ -682,7 +764,7 @@ function mostrarEditor() {
       $("nota").textContent =
         modo === "escalas" ? tab ? presentar() : ""
         : repite && !frase ? `Repitiendo de ${reloj(tab.tramo.desde + repite.desde)} a ${reloj(tab.tramo.desde + repite.hasta)}.`
-        : modo === "solo" ? `${enOtraOctava()}Toca una nota para corregirla, o una cuerda para agregar otra.${tab?.octavas ? "" : " Con puntos debajo, las menos seguras."}`
+        : conTramo() ? `${enOtraOctava()}Toca una nota para corregirla, o una cuerda para agregar otra.${tab?.octavas ? "" : " Con puntos debajo, las menos seguras."}`
         : frase ? "Toca una nota, un acorde o una cuerda para corregir la frase."
         : "Improvisa con las notas del mástil, o pide una frase para partir. Si un acorde no es, tócalo.";
     }
@@ -754,8 +836,8 @@ function eleccion() {
   return nota && { nota, lugares: lugaresDe(nota) };
 }
 
-/** Entre qué segundos se pueden poner notas: en todo el solo o, al improvisar, en la frase. */
-const editable = () => (modo === "solo" ? { desde: 0, hasta: reproductor.dur } : tab.frase?.tramo);
+/** Entre qué segundos se pueden poner notas: en todo el solo o el riff o, al improvisar, en la frase. */
+const editable = () => (conTramo() ? { desde: 0, hasta: reproductor.dur } : tab.frase?.tramo);
 
 const cuartosDeBeat = () =>
   tab.pulso.beats.flatMap((beat, i, beats) => [0, 0.25, 0.5, 0.75].map((parte) => beat + parte * ((beats[i + 1] ?? beat) - beat)));
@@ -855,7 +937,7 @@ function borrarElegida() {
 async function exportar() {
   const ruta = await window.__TAURI__.dialog.save({
     title: "Exportar la tab",
-    defaultPath: `${cancion.titulo}${modo === "improvisar" ? ", frase" : ""}.gp5`,
+    defaultPath: `${cancion.titulo}${{ improvisar: ", frase", riffs: `, riff ${letraDe(riff)}` }[modo] ?? ""}.gp5`,
     filters: [
       { name: "Guitar Pro", extensions: ["gp5"] },
       { name: "MIDI", extensions: ["mid"] },
@@ -864,7 +946,7 @@ async function exportar() {
   });
   if (!ruta) return;
   await intentar(async () => {
-    await invoke("exportar_a", { hoja: modo, ruta });
+    await invoke("exportar_a", { hoja: modo, riff: cualRiff(), ruta });
     avisar(`Tab guardada en ${ruta.split(/[\\/]/).pop()}`);
   });
 }
@@ -981,7 +1063,7 @@ function compasesDesde(t, cuantos) {
 
 function repetir() {
   if (reproductor.bucle) return ponerBucle(null);
-  ponerBucle(compasesDesde(reproductor.t, modo === "solo" ? 1 : 4));
+  ponerBucle(compasesDesde(reproductor.t, conTramo() ? 1 : 4));
   reproductor.ir(reproductor.bucle.desde);
 }
 
@@ -989,13 +1071,13 @@ function repetir() {
 function pistas() {
   const { baja, sin, sola } = INSTRUMENTOS[cancion.instrumento];
   if (modo === "escalas") return { completo: "Con el ejercicio", fondo: "Solo los acordes" };
-  return modo === "solo"
+  return conTramo()
     ? { cancion: "Normal", baja, sin, sola, tab: "Tab" }
     : { cancion: "Canción", sin: `Sin ${deQuien()}`, frase: "Con la frase" };
 }
 
 const hay = (cual) => (cual === "frase" ? Boolean(tab.frase) : cual !== "tab" || tab?.notas.length > 0);
-const archivoDe = (cual) => (modo === "escalas" ? tab[cual] : cual === "frase" ? tab.frase.audio : cual === "tab" ? invoke("tocar_tab") : cancion[cual]);
+const archivoDe = (cual) => (modo === "escalas" ? tab[cual] : cual === "frase" ? tab.frase.audio : cual === "tab" ? invoke("tocar_tab", { riff: cualRiff() }) : cancion[cual]);
 let pedidas = 0;
 
 async function escuchar(cual) {
@@ -1102,7 +1184,7 @@ function cuadro(ahora) {
   if (abierto >= 1) destello = null;
   // detenida, la ventana no gasta: solo se dibuja si algo cambió
   const quieto = vista === "trabajo" ? !reproductor.sonando && !destello : vista === "inicio" && impulsos.every((i) => i === 0);
-  const estado = [vista, t, zoom, elegida, arrastrada, vacio, escrito, acorde, posicion, estudio.ver, tab, destello, practica.activa, practica.actual, porSacar, reproductor.bucle, oscuro.matches, document.fonts.status];
+  const estado = [vista, t, zoom, elegida, arrastrada, vacio, escrito, acorde, posicion, estudio.ver, tab, destello, practica.activa, practica.actual, porSacar, riffs, riff, modo, reproductor.bucle, oscuro.matches, document.fonts.status];
   estado.push(...["tab", "cancion", "cuerdas"].flatMap((id) => [$(id).clientWidth, $(id).clientHeight]), devicePixelRatio);
   if (quieto && estado.every((valor, i) => valor === ultimo[i])) return;
   ultimo = estado;
@@ -1116,9 +1198,9 @@ function cuadro(ahora) {
   } else {
     const { sonando, bucle } = reproductor;
     const { contorno, posibles_solos } = parteActual();
-    const enSolo = modo === "solo";
-    if (modo !== "escalas") dibujarCancion($("cancion"), { contorno, solos: enSolo ? posibles_solos : [] }, cancion.dur, {
+    if (modo !== "escalas") dibujarCancion($("cancion"), { contorno, solos: modo === "solo" ? posibles_solos : [], riffs: modo === "riffs" ? riffs : null }, cancion.dur, {
       tramo: tramoALaVista(),
+      riff,
       t: (tab?.tramo.desde ?? 0) + t,
     });
     if (!tab) return;
@@ -1126,14 +1208,14 @@ function cuadro(ahora) {
     dibujarTab($("tab"), conLaArrastrada(), { t, zoom, bucle, elegida, vacio, escrito, acorde, sonando, vibrar: sonando && !calmo.matches, esperadas });
     dibujarMastil($("mastil"), tab, t, {
       eleccion: eleccion(),
-      posicion: enSolo ? null : tab.posiciones[posicion],
+      posicion: conTramo() ? null : tab.posiciones[posicion],
       bucle,
       esperadas,
       destello: destello && !calmo.matches && { notas: destello.notas, avance: abierto },
       ver: estudio.ver,
       deMemoria: deMemoria(),
     });
-    if (enSolo) dibujarMelodia($("melodia"), tab, reproductor.dur, { t, bucle });
+    if (conTramo()) dibujarMelodia($("melodia"), tab, reproductor.dur, { t, bucle });
     escribir($("posicion").firstElementChild, `Compás ${Math.max(0, compasEn(t)) + 1} de ${iniciosDeCompas().length}`);
     const suena = modo === "escalas" && tab.acordes.find((a) => t < a.hasta - 0.02);
     escribir($("posicion").lastElementChild, suena ? `Suena ${suena.nombre}` : `${reloj(tab.tramo.desde + t)} de la canción`);
@@ -1186,17 +1268,19 @@ function conLaArrastrada() {
 }
 
 /** En la canción entera se marca el solo que se va a sacar o, al improvisar, lo que se repite. */
-const tramoALaVista = () => (modo === "solo" ? (porSacar ?? tab?.tramo) : reproductor.bucle);
+const tramoALaVista = () => ({ solo: porSacar ?? tab?.tramo, improvisar: reproductor.bucle })[modo] ?? null;
 
 elegirRango($("cancion"), {
   dur: () => cancion.dur,
   elegido: tramoALaVista,
   alArrastrar: (tramo) => {
+    if (modo === "riffs") return;
     if (modo === "improvisar") return ponerBucle(tramo);
     porSacar = tramo;
     mostrarAyuda();
   },
   alSoltar: (tramo) => {
+    if (modo === "riffs") return;
     if (modo === "improvisar") {
       ponerBucle(aCompases(tramo));
       return reproductor.ir(reproductor.bucle.desde);
@@ -1206,6 +1290,13 @@ elegirRango($("cancion"), {
     mostrarAyuda();
   },
   alTocar: (t) => {
+    if (modo === "riffs") {
+      const enCual = (r) => r.veces.find((v) => t >= v.desde && t < v.hasta);
+      const cual = (riffs ?? []).findIndex(enCual);
+      if (cual < 0) return;
+      if (cual !== riff) practicarRiff(cual);
+      return irA(Math.min(t - enCual(riffs[cual]).desde, reproductor.dur - 0.1));
+    }
     if (modo === "improvisar") {
       if (t < reproductor.bucle?.desde || t > reproductor.bucle?.hasta) ponerBucle(null);
       return irA(t);
@@ -1317,7 +1408,7 @@ elegirRango($("melodia"), {
   const bajo = (e) => {
     if (practica.activa) return null; // lo que suene aquí lo oiría la entrada
     const que = eleccion();
-    return que || modo === "escalas" ? lugarEn(canvas, tab, { eleccion: que, posicion: modo === "solo" ? null : tab.posiciones[posicion] }, e.offsetX, e.offsetY) : null;
+    return que || modo === "escalas" ? lugarEn(canvas, tab, { eleccion: que, posicion: conTramo() ? null : tab.posiciones[posicion] }, e.offsetX, e.offsetY) : null;
   };
   canvas.onpointermove = (e) => canvas.classList.toggle("sobre-lugar", Boolean(bajo(e)));
   canvas.onclick = (e) => {
@@ -1398,7 +1489,8 @@ addEventListener("keydown", (e) => {
     g: siguientePista,
     m: alternarMetronomo,
     ...(tab.notas.length > 0 && { n: alternarPractica }),
-    ...(modo !== "solo" && { ",": () => moverPosicion(-1), ".": () => moverPosicion(1) }),
+    ...(!conTramo() && { ",": () => moverPosicion(-1), ".": () => moverPosicion(1) }),
+    ...(modo === "riffs" && { ",": () => cambiarDeRiff(-1), ".": () => cambiarDeRiff(1) }),
     ...(modo === "improvisar" && { f: pedirFrase }),
     ...(deMemoria() && { f: otrasNotas }),
     ...(conNota && { Backspace: borrarElegida, Delete: borrarElegida }),
@@ -1470,7 +1562,7 @@ $("modo-escala").onchange = ponerEscala;
 $("tonica").onchange = (e) => (modo === "escalas" ? estudiar({ tonica: Number(e.target.value) }) : ponerEscala());
 $("raiz").onchange = $("clase").onchange = ponerAcorde;
 for (const boton of $("modo").children) {
-  boton.onclick = () => boton.dataset.modo !== modo && (boton.dataset.modo === "solo" ? verSolo() : verImprovisar());
+  boton.onclick = () => boton.dataset.modo !== modo && { solo: verSolo, riffs: verRiffs, improvisar: verImprovisar }[boton.dataset.modo]();
 }
 // una vez elegido, el teclado vuelve a ser de la canción
 $("cancelar").onclick = () => {

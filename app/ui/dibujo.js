@@ -669,7 +669,7 @@ function dibujarAsas(g, x1, x2, alto) {
 }
 
 /** La canción entera: su melodía, los solos sugeridos y el tramo elegido. */
-export function dibujarCancion(canvas, { contorno, solos }, dur, { tramo, t }) {
+export function dibujarCancion(canvas, { contorno, solos, riffs }, dur, { tramo, riff, t }) {
   const { g, ancho, alto } = lienzo(canvas);
   const x = (segundos) => (segundos / dur) * ancho;
   const pie = alto > 90 ? 34 : 16; // en grande hay lugar para los tiempos
@@ -681,6 +681,12 @@ export function dibujarCancion(canvas, { contorno, solos }, dur, { tramo, t }) {
     g.fillStyle = color.rojo;
     g.fillRect(x(solo.desde), alto - 4, x(solo.hasta - solo.desde), 4);
   }
+  riffs?.forEach(({ veces }, i) => veces.forEach(({ desde, hasta }) => {
+    g.fillStyle = i === riff ? color.elegido : color.compas;
+    g.globalAlpha = i === riff ? 1 : 0.45;
+    g.fillRect(x(desde) + 1, 0, x(hasta - desde) - 1, alto); // la rendija separa una vez de la otra
+    g.globalAlpha = 1;
+  }));
   if (tramo) {
     g.fillStyle = color.elegido;
     g.fillRect(x(tramo.desde), 0, Math.max(2, x(tramo.hasta - tramo.desde)), alto);
@@ -701,6 +707,14 @@ export function dibujarCancion(canvas, { contorno, solos }, dur, { tramo, t }) {
   });
   g.stroke();
   g.lineCap = "butt";
+  g.textAlign = "left";
+  g.font = letra(700, 13);
+  g.fillStyle = color.tinta;
+  // la letra va una vez por cada tanda seguida
+  riffs?.forEach(({ veces }, i) => veces.forEach(({ desde, hasta }, k) => {
+    if (k > 0 && desde - veces[k - 1].hasta < 0.2) return;
+    if (x(hasta - desde) > 12) g.fillText(String.fromCharCode(65 + i), x(desde) + 5, 15);
+  }));
   if (alto > 90) {
     g.font = letra(600, 13);
     g.fillStyle = color.tinta;

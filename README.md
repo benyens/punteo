@@ -55,6 +55,14 @@ Debajo del título se elige de quién sacar el solo: guitarra, vientos y otros, 
 
 El separador no distingue un viento de otro: si tocan dos a la vez, sale la línea del que más se oye. Del piano sale también lo que suena a la vez, hasta donde alcanza una mano en el mástil.
 
+### Riffs
+
+**Riffs**, arriba, busca los pedazos de guitarra que se repiten y da la tab de cada uno una sola vez. La primera vez demora unos segundos.
+
+- La franja de la canción es el mapa: cada letra es un riff, y se ve dónde va y cuántas veces. Toca un pedazo, o su botón, para practicarlo; se repite solo.
+- La tab sale de la vez que más se parece a las demás, y ahí mismo suena. Se corrige y se exporta igual que la de un solo, y cada riff guarda lo suyo. La afinación es una para todos.
+- Un riff dura entre 2 y 17 segundos y puede tener cualquier cantidad de pulsos, así que sirve para compases raros. Si dos guitarras tocan cosas distintas a la vez, salen juntas.
+
 ### Nota a nota
 
 **Nota a nota** detiene la canción, marca qué tocar y avanza cuando lo tocas bien. Si suena otra nota, dice cuál. Un bend cuenta cuando llega arriba, y un acorde cuando están sus notas. ← y → pasan de una nota a otra, y con espacio se escucha cómo va esa parte antes de seguir donde ibas. Si estás repitiendo un pedazo, da vueltas ahí.
@@ -93,6 +101,7 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 | G | bajar, apagar o dejar solo el instrumento, u oír la tab |
 | M | metrónomo |
 | N | nota a nota |
+| , . | en los riffs, el anterior o el siguiente |
 | F | al improvisar, otra frase; de memoria, otras notas |
 | , . | al improvisar o con escalas, bajar o subir de posición |
 
@@ -103,6 +112,7 @@ separador   separar(audio) -> seis pistas            C++ y GPU: Metal en Mac, Vu
 nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes, escala, quién lleva los solos
             Cancion::nueva(instrumento, pista, resumen)
             cancion.transcribir(tramo, afinacion)    las notas, un Analisis; no se modifica nunca
+            cancion.riffs(afinacion)                 los pedazos que se repiten, dónde va cada uno y sus notas
             corregir(analisis, cambios) -> Tab       cuerda y traste, con tus cambios
             inventar(pedido) -> Analisis             una frase; con la misma semilla, siempre la misma
             estudio.leccion(afinacion, posicion)     un ejercicio de una escala, con sus acordes de fondo
@@ -134,6 +144,8 @@ Medido contra guitarristas reales, con cada nota anotada; cuenta como acierto la
 Las seis primeras filas son de un guitarrista que no se usó para entrenar ni para elegir umbrales, aunque toca las mismas progresiones que los demás. Las dos últimas sí se miraron, y en el riff se descuenta que su anotación viene corrida 50 ms. Son guitarras solas: en un disco hay que sumarle lo que ensucie la separación.
 
 En los ataques de tres notas de esos acompañamientos, salen las tres y ninguna de más el 76% de las veces, y el 59% con distorsión; antes, el 35% y el 5%.
+
+Los riffs se midieron en 23 canciones armadas para eso, de 6 a 8 cuerdas y en compases de 3, 4, 5 y 7, donde cada repetición se tocó distinta: el 98% de los que encuentra tiene el largo correcto, y el mapa acierta cerca del 90%. Con canciones de discos no está medido.
 
 Los solos de viento se midieron en discos de verdad, de 1938 a 1999, ya separados: 12 solos de saxo, trompeta, trombón y clarinete, con el ataque a menos de 80 ms. De lo que escribe, el 93% está bien, y encuentra el 91% de lo que suena. Esos 12 se usaron para ajustar los pesos; ajustando con siete y probando con los otros cinco, el promedio de ambos números da 89%. De piano hay un solo caso medido (93% y 85%) y de vibráfono otro (75% y 59%). La voz no está medida.
 

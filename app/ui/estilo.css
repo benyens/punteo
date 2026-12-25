@@ -121,6 +121,9 @@ input[type=text] { font: 600 1.1rem/1 Archivo, system-ui, sans-serif; color: var
 #solos { display: contents; }
 #trabajo:has(#practica[hidden]) :is(#ayuda-cancion, #opciones) { grid-column: 1 / -1; }
 #opciones button { font-variant-numeric: tabular-nums; }
+[data-modo=riffs] #opciones { grid-column: 1 / -1; }
+[data-modo=riffs] #cancion { cursor: pointer; }
+#solos span { font-weight: 400; }
 
 #practica { display: grid; gap: .7rem; min-height: 0; grid-template-rows: minmax(11rem, 1fr) repeat(4, auto); }
 #atril { position: relative; }
@@ -151,9 +154,10 @@ input[type=text] { font: 600 1.1rem/1 Archivo, system-ui, sans-serif; color: var
 #melodia { height: 3.25rem; background: var(--placa); cursor: crosshair; }
 
 /* improvisar */
-[data-modo=solo] :is(.improvisar, .escalas, .posicion),
-[data-modo=improvisar] :is(.solo, .escalas, #melodia),
-[data-modo=escalas] :is(.solo, .improvisar, #melodia, #franja, #modo, #quien, #porque, #otra) { display: none !important; }
+[data-modo=solo] :is(.riffs, .improvisar, .escalas, .posicion),
+[data-modo=riffs] :is(.improvisar, .escalas, .posicion, #melodia),
+[data-modo=improvisar] :is(.solo, .riffs, .escalas, #melodia),
+[data-modo=escalas] :is(.solo, .riffs, .improvisar, #melodia, #franja, #modo, #quien, #porque, #otra) { display: none !important; }
 [data-modo=improvisar] #mastil { height: clamp(8rem, 24vh, 17rem); }
 /* arriba van los nombres de los acordes */
 :is([data-modo=improvisar], [data-modo=escalas]) #esquina { top: auto; bottom: .4rem; }
@@ -209,7 +213,11 @@ dd { margin: 0; }
   #afinar { flex-wrap: nowrap; }
   #exportar span, #otra span, :is(#borrar, #deshacer) span, #lugar > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #exportar, #otra, #borrar, #deshacer { padding: 0 .65rem; }
-  #afinacion { max-width: 11rem; }
+  #modo button { padding: 0 .65rem; }
+  #afinacion { max-width: 8.5rem; }
+  [data-modo=riffs] #solos button { padding: 0 .7rem; }
+  /* con muchos, basta la letra: cuántas veces va cada uno se ve en el mapa */
+  #solos button:first-child:nth-last-child(n + 8) span, #solos button:first-child:nth-last-child(n + 8) ~ button span { display: none; }
   #entrada { max-width: 10.5rem; }
   #leyenda, #editor:has(#acorde:not([hidden])) #idear, [data-modo=improvisar] #no-repetir { display: none; }
 }
@@ -221,6 +229,7 @@ dd { margin: 0; }
   #practica { gap: .5rem; }
   #trabajo:has(#practica:not([hidden])) #cinta { height: 2.6rem; }
   #melodia { height: 2.6rem; }
+  [data-modo=riffs] #solos button { min-height: 2.1rem; }
   [data-modo=improvisar] #mastil { height: 8rem; }
   [data-modo=escalas] #mastil { height: 10rem; }
   h1 { font-size: 1.35rem; }

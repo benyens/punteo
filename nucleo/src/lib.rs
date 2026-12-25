@@ -27,6 +27,7 @@ mod nota;
 mod oido;
 mod polifonia;
 mod repaso;
+mod riffs;
 mod ritmo;
 mod senal;
 mod solistas;
@@ -243,6 +244,26 @@ impl Cancion {
         self.pista.len() as f64 / SR as f64
     }
 
+    /// Los pedazos de guitarra que se repiten, en el orden en que aparecen. `elegida`: como en
+    /// [`Cancion::transcribir`].
+    pub fn riffs(&self, elegida: Option<&Afinacion>) -> Vec<Riff> {
+        let cuerdas = Cuerdas::de(&remuestrear(&self.pista, SR, SR_NOTAS), self.resumen.cents);
+        let pulso = &self.resumen.pulso;
+        riffs::repetidos(&cuerdas, pulso)
+            .into_iter()
+            .map(|repetido| {
+                let tramo = |parte: usize| Tramo {
+                    desde: pulso.segundo(parte as f64),
+                    hasta: pulso.segundo((parte + repetido.largo) as f64),
+                };
+                Riff {
+                    veces: repetido.veces.iter().map(|b| tramo(*b)).collect(),
+                    analisis: self.transcribir(tramo(repetido.veces[repetido.modelo]), elegida),
+                }
+            })
+            .collect()
+    }
+
     /// Las notas de un tramo. Los segundos del resultado parten en `tramo.desde`. `elegida` manda sobre la afinación
     /// que se dedujo: de su cuerda más grave depende hasta dónde hay que oír.
     pub fn transcribir(&self, tramo: Tramo, elegida: Option<&Afinacion>) -> Analisis {
@@ -288,6 +309,15 @@ impl Cancion {
             tramo,
         }
     }
+}
+
+/// Un pedazo de guitarra que se repite.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Riff {
+    /// Dónde se toca, en orden.
+    pub veces: Vec<Tramo>,
+    /// Las notas de la vez que más se parece a las demás.
+    pub analisis: Analisis,
 }
 
 /// Lo que se oyó en un tramo. Es el original: las correcciones van aparte.
