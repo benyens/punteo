@@ -120,6 +120,30 @@ fn reflejar(k: i64, n: usize) -> usize {
     }) as usize
 }
 
+/// Triángulos parejos en la escala mel, de 60 Hz a 10,5 kHz a 22050 Hz: qué frecuencias de una transformada de `ventana`
+/// muestras junta cada uno, y con cuánto peso.
+pub fn bandas_mel(ventana: usize, cuantas: usize) -> Vec<Vec<(usize, f64)>> {
+    let mel = |hz: f64| 2595.0 * (1.0 + hz / 700.0).log10();
+    let (abajo, arriba) = (mel(60.0), mel(10500.0));
+    let hz: Vec<f64> = (0..cuantas + 2)
+        .map(|k| abajo + (arriba - abajo) * k as f64 / (cuantas + 1) as f64)
+        .map(|m| 700.0 * (10f64.powf(m / 2595.0) - 1.0))
+        .collect();
+    let paso = 22050.0 / ventana as f64;
+    hz.windows(3)
+        .map(|b| {
+            let peso = |f: f64| ((f - b[0]) / (b[1] - b[0]).max(1.0)).min((b[2] - f) / (b[2] - b[1]).max(1.0));
+            let mut banda: Vec<(usize, f64)> =
+                (0..=ventana / 2).map(|k| (k, peso(k as f64 * paso))).filter(|(_, p)| *p > 0.0).collect();
+            if banda.iter().map(|(_, p)| p).sum::<f64>() < 1e-6 {
+                banda = vec![((b[1] / paso).round() as usize, 1.0)];
+            }
+            let total: f64 = banda.iter().map(|(_, p)| p).sum();
+            banda.into_iter().map(|(k, p)| (k, p / total)).collect()
+        })
+        .collect()
+}
+
 pub fn percentil(x: &[f64], p: f64) -> f64 {
     let mut orden = x.to_vec();
     orden.sort_by(f64::total_cmp);

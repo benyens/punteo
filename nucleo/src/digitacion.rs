@@ -197,7 +197,7 @@ impl Cambio {
             entre_sueltas,
             despegar: match entre_sueltas {
                 true if segunda.slide => 3.0,
-                true if segunda.ligada => 0.3,
+                true if segunda.ligada => 0.8,
                 _ => 0.0,
             },
             misma_altura: primera.midi == segunda.midi,

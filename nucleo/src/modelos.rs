@@ -18,7 +18,7 @@ static SWIFT_F0: &[u8] = include_bytes!("../modelos/swift_f0.onnx");
 static ESPECTRO: &[u8] = include_bytes!("../modelos/mel_spectrogram.onnx");
 static BEAT_THIS: &[u8] = include_bytes!("../modelos/beat_this_small.onnx");
 
-fn cargar(bytes: &'static [u8]) -> Model {
+pub fn cargar(bytes: &'static [u8]) -> Model {
     Model::load_static_slice(bytes).expect("el modelo va dentro del binario")
 }
 
@@ -150,7 +150,7 @@ fn basic_pitch() -> &'static Model {
     MODELO.get_or_init(|| cargar(BASIC_PITCH))
 }
 
-fn nodo(modelo: &Model, nombre: &str) -> NodeId {
+pub fn nodo(modelo: &Model, nombre: &str) -> NodeId {
     modelo.node_id(nombre).expect("nombre fijo del modelo")
 }
 

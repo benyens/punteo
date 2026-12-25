@@ -19,6 +19,7 @@ mod estudio;
 mod exportar;
 mod frases;
 mod golpes;
+mod ligados;
 mod mastil;
 mod melodia;
 mod modelos;
@@ -61,7 +62,7 @@ use solo::Curva;
 
 pub const SR: u32 = 44100;
 /// Sube cada vez que las guitarras se oyen mejor, para ofrecer sacar de nuevo lo que se sacó antes.
-pub const OIDO: u32 = 1;
+pub const OIDO: u32 = 2;
 const SR_NOTAS: u32 = 22050;
 
 /// Las seis pistas de una canción separada, en mono a 44100 Hz y del mismo largo.
@@ -290,7 +291,9 @@ impl Cancion {
             Instrumento::Guitarra => {
                 let golpes = Golpes::de(&activaciones, &curva, &x22);
                 let solo = solo::transcribir(&curva, &activaciones, &golpes, &x22, cents);
-                (acordes::juntar(solo, &Cuerdas::de(&x22, cents), mas_grave), 0)
+                let mut notas = acordes::juntar(solo, &Cuerdas::de(&x22, cents), mas_grave);
+                ligados::marcar(&mut notas, &x22, cents);
+                (notas, 0)
             }
             Instrumento::Piano => mastil::acomodar(polifonia::piano(&activaciones, mas_grave), &afinacion.cuerdas),
             Instrumento::Vientos | Instrumento::Voz => {

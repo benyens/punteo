@@ -393,7 +393,7 @@ function mostrarAyuda() {
   $("ayuda-cancion").textContent = porSacar
     ? `De ${reloj(porSacar.desde)} a ${reloj(porSacar.hasta)}. ${tab?.cambios ? "Reemplaza la tab actual y tus correcciones." : "Ajusta las orillas si hace falta."}`
     : saldriaMejor
-      ? "Punteo ahora oye mejor las cuerdas dobles y las graves. Si sacas esta tab de nuevo, pierdes tus correcciones."
+      ? "Punteo ahora distingue los ligados y los slides de la púa. Si sacas esta tab de nuevo, pierdes tus correcciones."
       : conTab
       ? ""
       : tab

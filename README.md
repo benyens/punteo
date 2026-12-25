@@ -120,7 +120,7 @@ nucleo      escuchar(pistas) -> Resumen              afinación, pulso, acordes,
             exportar(tab, formato)
             Oyente::esperar(notas), oir(bloque)      ¿sonó lo que tenía que sonar?
 app         ventana, archivos y audio                Tauri; la interfaz está en app/ui
-entrenar    la red que oye varias cuerdas        Python; solo hace falta para cambiarla
+entrenar    las redes propias                    Python; solo hace falta para cambiarlas
 referencia  la primera versión, en Python            se borra cuando el port esté probado con discos reales
 ```
 
@@ -145,6 +145,8 @@ Las seis primeras filas son de un guitarrista que no se usó para entrenar ni pa
 
 En los ataques de tres notas de esos acompañamientos, salen las tres y ninguna de más el 76% de las veces, y el 59% con distorsión; antes, el 35% y el 5%.
 
+De cómo se toca cada nota: en 42 licks de guitarra eléctrica anotados, con redes que no habían visto ese lick, encuentra el 78% de los hammer-on y pull-off, y de los que marca, el 74% lo es; en la versión 0.3.10 eran el 29% y el 30%. De los slides encuentra 4 de cada 10 y acierta en la mitad; antes, ninguno. Los que se le pasan son casi todos de uno o dos trastes. Tres de esos licks, mezclados con batería, bajo y órgano y vueltos a separar, dieron lo mismo que solos.
+
 Los riffs se midieron en 23 canciones armadas para eso, de 6 a 8 cuerdas y en compases de 3, 4, 5 y 7, donde cada repetición se tocó distinta: el 98% de los que encuentra tiene el largo correcto, y el mapa acierta cerca del 90%. Con canciones de discos no está medido.
 
 Los solos de viento se midieron en discos de verdad, de 1938 a 1999, ya separados: 12 solos de saxo, trompeta, trombón y clarinete, con el ataque a menos de 80 ms. De lo que escribe, el 93% está bien, y encuentra el 91% de lo que suena. Esos 12 se usaron para ajustar los pesos; ajustando con siete y probando con los otros cinco, el promedio de ambos números da 89%. De piano hay un solo caso medido (93% y 85%) y de vibráfono otro (75% y 59%). La voz no está medida.
@@ -155,12 +157,12 @@ La cuerda exacta calza con la del guitarrista en 6 de cada 10 notas de un solo; 
 
 Los acordes se midieron en 180 acompañamientos reales, dejando fuera del ajuste las canciones y los guitarristas con que se prueba: raíz y tercera salen bien entre el 65% y el 78% del tiempo. Con rock y cantautores anda bastante mejor que con funk y jazz. La tonalidad sale bien en 8 de cada 10. En una canción con banda no está medido.
 
-Lo más flojo: distinguir hammer-on y pull-off de una nota con púa, los acordes de cuatro o más notas con mucha distorsión, y las cuerdas que suenan solas al mover la mano con mucha ganancia, que a veces escribe como notas.
+Lo más flojo: los slides cortos, los acordes de cuatro o más notas con mucha distorsión, y las cuerdas que suenan solas al mover la mano con mucha ganancia, que a veces escribe como notas.
 
 En vivo, con otros tres guitarristas que no se usaron para ajustar, acepta el 92% de las notas que duran más de un cuarto de segundo y el 94% de los acordes, sin contar que al tocar uno puede repetirla. Demora unos 40 ms en una nota sola y 90 en un acorde, más lo que agregue la interfaz. Una nota equivocada por un semitono se le pasa entre el 2% y el 5% de las veces; un acorde distinto que comparte notas, el 18%. Con distorsión le cuesta notar una nota repetida.
 
-Las grabaciones son de [GuitarSet](https://zenodo.org/records/3371780) y [GOAT](https://github.com/JackJamesLoth/GOAT-Dataset), y las notas de los solos de jazz, de la [Weimar Jazz Database](https://jazzomat.hfm-weimar.de). Se usaron para medir, ajustar y entrenar; no vienen en el repo ni en la app.
+Las grabaciones son de [GuitarSet](https://zenodo.org/records/3371780) y [GOAT](https://github.com/JackJamesLoth/GOAT-Dataset), y las notas de los solos de jazz, de la [Weimar Jazz Database](https://jazzomat.hfm-weimar.de). Para los ligados y los slides se usaron los ejercicios de [guitar_style_dataset](https://github.com/magcil/guitar_style_dataset) y unos [licks anotados](https://github.com/agneyakerure/musi6201-guitar-playing-technique-detection). Sirvieron para medir, ajustar y entrenar; no vienen en el repo ni en la app.
 
 ## Créditos
 
-Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. La red que oye varias cuerdas es propia (`entrenar/`) y aprendió de [GuitarSet](https://zenodo.org/records/3371780) (Xi, Bittner, Pauwels, Ye y Bello, 2018, CC BY 4.0) y de guitarras sintéticas. Dentro de la app van también Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).
+Código MIT. El modelo de separación es BS-RoFormer SW, de jarredou; su autor no declara licencia, por eso no viene en el repo y conviene usarlo solo de forma personal. La red que oye varias cuerdas es propia (`entrenar/`) y aprendió de [GuitarSet](https://zenodo.org/records/3371780) (Xi, Bittner, Pauwels, Ye y Bello, 2018, CC BY 4.0) y de guitarras sintéticas. Las que distinguen la púa de un ligado o un slide también son propias, y aprendieron de guitar_style_dataset (Mitsou, Petrogianni y otros, 2024, MIT), de los licks y de guitarras sintéticas. Dentro de la app van también Basic Pitch (Spotify, Apache 2.0), SwiftF0 (MIT), Beat This! (JKU Linz, MIT, exportado por beat-this-rs) y la tipografía Archivo (OFL).

@@ -6,7 +6,7 @@ use crate::golpes::Golpes;
 use crate::modelos::{self, Activaciones, CUADROS_POR_SEGUNDO, NOTAS, PRIMERA_NOTA};
 use crate::nota::Nota;
 use crate::repaso::repasar;
-use crate::senal::{flujo, gradiente, mediana, mediana_movil, percentil, promedio_movil, remuestrear, rms};
+use crate::senal::{gradiente, mediana, mediana_movil, percentil, promedio_movil, remuestrear, rms};
 
 /// Resolución de la curva de altura, en segundos.
 pub const PASO: f64 = 128.0 / 16000.0;
@@ -115,9 +115,7 @@ pub fn transcribir(curva: &Curva, activaciones: &Activaciones, golpes: &Golpes, 
         }
     }
     notas.sort_by(|a, b| a.ini.total_cmp(&b.ini));
-    let mut notas = limpiar(repasar(notas, golpes), activaciones, x22);
-    marcar_ligados(&mut notas, x22);
-    notas
+    limpiar(repasar(notas, golpes), activaciones, x22)
 }
 
 fn tramos_con_altura(altura: &[f64]) -> Vec<(usize, usize)> {
@@ -394,34 +392,4 @@ fn limpiar(mut notas: Vec<Nota>, activaciones: &Activaciones, x22: &[f32]) -> Ve
         }
     }
     quedan
-}
-
-/// Hammer-on y pull-off: cambia la nota sin silencio y casi sin golpe.
-fn marcar_ligados(notas: &mut [Nota], x22: &[f32]) {
-    let golpes = flujo(x22, 513);
-    let golpe: Vec<f64> = notas
-        .iter()
-        .map(|n| {
-            let q = (n.ini * SR_NOTAS / 128.0) as usize;
-            golpes
-                .get(q.saturating_sub(5)..(q + 9).min(golpes.len()))
-                .unwrap_or(&[])
-                .iter()
-                .copied()
-                .fold(0.0, f64::max)
-        })
-        .collect();
-    for i in 1..notas.len() {
-        let salto = (notas[i].midi - notas[i - 1].midi).abs();
-        let pegada = notas[i].ini - notas[i - 1].fin <= 0.03;
-        if notas[i].slide || notas[i - 1].bend > 0.0 || !(1..=5).contains(&salto) || !pegada {
-            if salto == 0 || salto > 5 {
-                notas[i].ligada = false;
-            }
-            continue;
-        }
-        let cerca: Vec<f64> =
-            notas.iter().zip(&golpe).filter(|(n, _)| (n.ini - notas[i].ini).abs() < 4.0).map(|(_, g)| *g).collect();
-        notas[i].ligada = golpe[i] < 0.55 * percentil(&cerca, 60.0);
-    }
 }
