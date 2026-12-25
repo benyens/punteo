@@ -19,11 +19,31 @@ if (-not $boton) {
   if ($ventana) { $ventana.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }
   throw 'No apareció el botón Actualizar'
 }
-$boton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-'Apretado'
-function Ver { $ventana.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique }
-foreach ($i in 1..12) { Start-Sleep 3; "--- $($i*3) s"; try { (Ver | Select-Object -First 12) -join ' | ' } catch { "$_" }; Get-ChildItem "$env:APPDATA\io.github.benyens.punteo" -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length)" }; Get-Process | Where-Object { $_.Name -match 'punteo|nsis|Au_' } | ForEach-Object { "$($_.Id) $($_.Name)" } }
 
+# y se aprieta con el mouse, con la ventana entera dentro de la pantalla
+Add-Type -Namespace Win -Name Raton -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int ancho, int alto, bool pintar);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint que, uint x, uint y, uint dato, UIntPtr extra);
+'@
+$h = [IntPtr]$ventana.Current.NativeWindowHandle
+[void][Win.Raton]::MoveWindow($h, 0, 0, 1000, 720, $true)
+[void][Win.Raton]::SetForegroundWindow($h)
+Start-Sleep 3
+$donde = $boton.Current.BoundingRectangle
+"El botón está en $donde"
+[void][Win.Raton]::SetCursorPos($donde.X + $donde.Width / 2, $donde.Y + $donde.Height / 2)
+Start-Sleep 1
+[Win.Raton]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+[Win.Raton]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+'Apretado'
+
+function Dice {
+  $ventana.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
+    ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique
+}
+foreach ($i in 1..5) { Start-Sleep 2; try { (Dice) -join ' | ' } catch { "$_" } }
 foreach ($i in 1..60) {
   Start-Sleep 2
   $abierta = Get-Process punteo -ErrorAction SilentlyContinue | Where-Object Id -ne $vieja.Id | Select-Object -First 1
