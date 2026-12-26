@@ -5,21 +5,33 @@ const SR = 44100;
 export class Parlante {
   #invoke;
   #contexto = null;
+  #salida = null;
+  #volumen = 1;
   #sonando = null;
 
   constructor(invoke) {
     this.#invoke = invoke;
   }
 
+  /** De 0 a 1. */
+  set volumen(cuanto) {
+    this.#volumen = cuanto;
+    if (this.#salida) this.#salida.gain.value = cuanto;
+  }
+
   async tocar(nota, cents) {
-    this.#contexto ??= new AudioContext(); // recién con el primer toque: antes, la ventana no lo deja sonar
+    if (!this.#contexto) {
+      this.#contexto = new AudioContext(); // recién con el primer toque: antes, la ventana no lo deja sonar
+      this.#salida = new GainNode(this.#contexto, { gain: this.#volumen });
+      this.#salida.connect(this.#contexto.destination);
+    }
     this.#contexto.resume();
     const muestras = new Float32Array(await this.#invoke("tocar_nota", { nota, cents }));
     const clip = this.#contexto.createBuffer(1, muestras.length, SR);
     clip.copyToChannel(muestras, 0);
     this.callar();
     this.#sonando = new AudioBufferSourceNode(this.#contexto, { buffer: clip });
-    this.#sonando.connect(this.#contexto.destination);
+    this.#sonando.connect(this.#salida);
     this.#sonando.start();
   }
 

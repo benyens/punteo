@@ -1179,6 +1179,24 @@ function mostrarPistas() {
   );
 }
 
+/** De todo lo que suena, y se recuerda para la próxima vez. */
+function ponerVolumen(pedido) {
+  const valor = Math.max(0, Math.min(100, pedido));
+  $("nivel-general").value = valor;
+  $("cuanto").textContent = `${valor}%`;
+  $("ver-volumen").title = `Volumen: ${valor}% (− y +)`;
+  $("ver-volumen").setAttribute("aria-label", `Volumen: ${valor}%`);
+  $("ver-volumen").querySelector("use").setAttribute("href", valor === 0 ? "#i-mudo" : valor < 50 ? "#i-volumen-bajo" : "#i-volumen");
+  // al cuadrado, porque al oído la mitad de la onda no le suena a la mitad
+  reproductor.volumen = parlante.volumen = (valor / 100) ** 2;
+  recordar("volumen", valor);
+}
+
+function moverVolumen(cuanto) {
+  ponerVolumen(Number($("nivel-general").value) + cuanto);
+  if (!$("volumen").matches(":popover-open")) avisar(`Volumen: ${$("cuanto").textContent}`);
+}
+
 /** En una canción, el porcentaje de la original. Los ejercicios están escritos a 100 bpm, así que ahí es el tempo. */
 function ponerVelocidad(pedida) {
   const { min, max } = $("velocidad");
@@ -1529,7 +1547,7 @@ addEventListener("change", (e) => conMouse && e.target.blur());
 
 addEventListener("keydown", (e) => {
   if ($("ventana").dataset.vista !== "trabajo" || e.target.tagName === "SELECT" || $("escribir").contains(e.target)) return;
-  if (e.target === $("velocidad") && e.key.startsWith("Arrow")) return;
+  if (e.target.type === "range" && e.key.startsWith("Arrow")) return;
   if (e.target === $("en-toda") && e.key === " ") return;
   if (e.target.tagName === "BUTTON" && [" ", "Enter"].includes(e.key)) return;
   if (e.key === "Escape" && document.querySelector(":popover-open")) return; // cierra eso y nada más
@@ -1537,7 +1555,7 @@ addEventListener("keydown", (e) => {
   const segundos = (cuantos) => reproductor.ir(reproductor.t + cuantos);
   const velocidad = (cuanto) => ponerVelocidad(Number($("velocidad").value) + cuanto);
   const soltarTramo = () => ((porSacar = null), mostrarAyuda());
-  const siempre = { " ": alternar, Escape: soltarTramo };
+  const siempre = { " ": alternar, Escape: soltarTramo, "-": () => moverVolumen(-10), "+": () => moverVolumen(10) };
   const conTab = tab && {
     ArrowLeft: () => (vacio ? moverVacio(-1, 0) : conNota ? elegirVecina(-1) : segundos(-1)),
     ArrowRight: () => (vacio ? moverVacio(1, 0) : conNota ? elegirVecina(1) : segundos(1)),
@@ -1610,6 +1628,8 @@ $("entrada").onchange = (e) => {
 $("acercar").onclick = () => (zoom = Math.min(600, zoom * 1.25));
 $("alejar").onclick = () => (zoom = Math.max(45, zoom / 1.25));
 $("velocidad").oninput = (e) => ponerVelocidad(Number(e.target.value));
+$("nivel-general").oninput = (e) => ponerVolumen(Number(e.target.value));
+ponerVolumen(guardado("volumen", 100));
 $("subir").onclick = () => $("subir").setAttribute("aria-pressed", !presionado("subir"));
 $("afinacion").onchange = (e) => (e.target.value === A_MANO ? escribirAfinacion() : afinar(e.target.value));
 $("escritas").oninput = () => ((octavas = 0), entender());

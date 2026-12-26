@@ -28,6 +28,9 @@
     <symbol id="i-exportar" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 16v3.5h14V16"/></symbol>
     <symbol id="i-abrir" viewBox="0 0 24 24"><path d="M4 18.5v-12h5l2 2.5h9v9.5z"/></symbol>
     <symbol id="i-perilla" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="6.5"/><path d="M12 13.5 8.6 9.6M4 17.5h.01M3.2 9.5h.01M7.6 4.6h.01M12 3.2h.01M16.4 4.6h.01M20.8 9.5h.01M20 17.5h.01"/></symbol>
+    <symbol id="i-volumen" viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5zM15 9.3a4 4 0 0 1 0 5.4M17.6 6.8a7.5 7.5 0 0 1 0 10.4"/></symbol>
+    <symbol id="i-volumen-bajo" viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5zM15 9.3a4 4 0 0 1 0 5.4"/></symbol>
+    <symbol id="i-mudo" viewBox="0 0 24 24"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5zM15.5 9.5l5 5m0-5-5 5"/></symbol>
     <symbol id="i-teclado" viewBox="0 0 24 24"><path d="M3.5 6.5h17v11h-17zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8 14h8"/></symbol>
   </defs>
 </svg>
@@ -134,6 +137,7 @@
           <dt><kbd>Esc</kbd></dt><dd>Soltar la nota elegida, o dejar de repetir</dd>
           <dt><kbd>G</kbd></dt><dd>Bajar, apagar o dejar solo el instrumento, u oír la tab</dd>
           <dt><kbd>M</kbd></dt><dd>Metrónomo</dd>
+          <dt><kbd>−</kbd> <kbd>+</kbd></dt><dd>Volumen de toda la app</dd>
           <dt><kbd>N</kbd></dt><dd>Nota a nota. Ahí, <kbd>←</kbd> <kbd>→</kbd> cambian de nota</dd>
           <dt class="tono"><kbd>T</kbd></dt><dd class="tono">Tono: con qué perillas suena parecido</dd>
           <dt><kbd>Enter</kbd></dt><dd>Elegir la nota que está sonando</dd>
@@ -228,6 +232,8 @@
           <span id="de-quien" class="solo"></span>
           <div id="pistas" class="grupo" role="group" aria-label="Qué se escucha"></div>
         </div>
+        <button id="ver-volumen" popovertarget="volumen"><svg><use/></svg></button>
+        <label id="volumen" popover>Volumen<input id="nivel-general" type="range" min="0" max="100" step="5"><output id="cuanto"></output></label>
       </div>
     </div>
   </section>

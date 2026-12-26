@@ -32,7 +32,7 @@ De cada canción se guarda tu archivo y, en FLAC, los instrumentos que suenan: e
 
 1. Suelta la canción en la ventana. Se separa entera, una sola vez.
 2. Elige uno de los solos que encontró, o arrastra sobre la canción para marcar el tramo. Con **Escuchar** la oyes antes de decidir.
-3. Toca encima. Arrastra sobre la melodía de abajo para repetir un pedazo y agarra sus orillas para ajustarlo. **Acelerar** sube la velocidad 5% en cada vuelta. **Dejar de repetir**, `Esc` o un toque fuera del pedazo lo sueltan. La guitarra se puede dejar normal, baja (para seguirla mientras tocas), apagada o sola. En **Tab**, en su lugar suena una guitarra que toca lo que está escrito: sirve para oír qué entendió la app. El **metrónomo** sigue el pulso de la canción a cualquier velocidad, con acento donde parte el compás.
+3. Toca encima. Arrastra sobre la melodía de abajo para repetir un pedazo y agarra sus orillas para ajustarlo. **Acelerar** sube la velocidad 5% en cada vuelta. **Dejar de repetir**, `Esc` o un toque fuera del pedazo lo sueltan. La guitarra se puede dejar normal, baja (para seguirla mientras tocas), apagada o sola. En **Tab**, en su lugar suena una guitarra que toca lo que está escrito: sirve para oír qué entendió la app. El **metrónomo** sigue el pulso de la canción a cualquier velocidad, con acento donde parte el compás. El parlante de la derecha baja el volumen de toda la app, y queda así para la próxima vez.
 4. Corrige lo que oyó mal. Cada nota suena al elegirla o cambiarla:
    - Toca una nota y el mástil muestra dónde más se puede hacer. Toca ahí para cambiarla de cuerda; el resto de la digitación se acomoda.
    - Escribe otro traste, usa **−** y **+**, o toca cualquier otro lugar del mástil para cambiar la nota.
@@ -106,6 +106,7 @@ Necesita la guitarra enchufada a una interfaz de audio, mejor con señal limpia.
 | L | repetir el compás, o cuatro al improvisar |
 | G | bajar, apagar o dejar solo el instrumento, u oír la tab |
 | M | metrónomo |
+| − + | volumen de toda la app |
 | N | nota a nota |
 | T | tono |
 | , . | en los riffs, el anterior o el siguiente |

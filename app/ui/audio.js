@@ -84,6 +84,11 @@ export class Reproductor {
     this.#audio.pause();
   }
 
+  /** De 0 a 1. */
+  set volumen(cuanto) {
+    this.#audio.volume = cuanto;
+  }
+
   velocidad(porciento) {
     this.#audio.defaultPlaybackRate = this.#audio.playbackRate = porciento / 100;
   }

@@ -203,13 +203,17 @@ input[type=text] { font: 600 1.1rem/1 Archivo, system-ui, sans-serif; color: var
 #posicion { display: grid; min-width: 7.2rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
 #posicion strong { font-weight: 650; }
 #posicion span { color: var(--suave); font-size: .9rem; }
-#atras, #metronomo { padding: 0 .6rem; }
+#atras, #metronomo, #ver-volumen { padding: 0 .6rem; }
 #ritmo { display: flex; gap: .6rem; align-items: center; flex: 1 1 10rem; max-width: 24rem; margin-inline: auto; font-size: .95rem; }
-#ritmo input { flex: 1; width: 4rem; min-width: 4rem; accent-color: var(--rojo); cursor: pointer; }
+#ritmo input { flex: 1; width: 4rem; min-width: 4rem; }
+input[type=range] { accent-color: var(--rojo); cursor: pointer; }
 #ritmo output { font-weight: 700; font-size: 1.1rem; min-width: 3.4rem; font-variant-numeric: tabular-nums; }
 
 #mezcla { display: flex; gap: .6rem; align-items: center; font-size: .95rem; }
 #mezcla button { padding: 0 .75rem; }
+#volumen:popover-open { display: flex; gap: .75rem; align-items: center; height: max-content; }
+#volumen input { width: 11rem; }
+#cuanto { font-weight: 700; min-width: 3.2rem; text-align: right; font-variant-numeric: tabular-nums; }
 
 #lista-atajos dl { display: grid; grid-template-columns: auto 1fr; gap: .55rem 1rem; margin-top: .75rem; align-items: baseline; }
 kbd { display: inline-block; min-width: 1.7rem; padding: .1rem .4rem; border: 1.5px solid var(--linea); border-radius: var(--redondo); font: 600 .85rem/1.4 Archivo, system-ui, sans-serif; text-align: center; }
@@ -222,6 +226,9 @@ dd { margin: 0; }
   #afinacion { max-width: 14rem; text-overflow: ellipsis; }
   #afinar > label, :is(#repetir, #ritmo) span, #escala > span, #ejercicio label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #repetir { padding: 0 .6rem; }
+  #controles { column-gap: .6rem; }
+  #ritmo { flex-basis: 8rem; }
+  #mezcla button { padding: 0 .65rem; }
 }
 
 /* ventana angosta: media pantalla del Mac, con la tab de un lado y otra cosa del otro */
